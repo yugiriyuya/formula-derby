@@ -39,10 +39,24 @@ export class TouchControls {
       b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
       b.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
     });
-    const releaseAll = () => [...this.active.keys()].forEach((id) => this.release(id));
+    const releaseAll = () => this.releaseAll();
     window.addEventListener('blur', releaseAll);
     window.addEventListener('orientationchange', releaseAll);
     document.addEventListener('visibilitychange', releaseAll);
+  }
+
+  /** 押しているボタンをすべて離した扱いにする（押しっぱなしのキーが残らないように） */
+  releaseAll() {
+    [...this.active.keys()].forEach((id) => this.release(id));
+  }
+
+  /**
+   * リザルト画面などの表示中は画面ボタンを確実に消す（CSS の表示条件とは別に、要素そのものを非表示にする）。
+   * 消す時は押しているボタンも離す
+   */
+  setSuppressed(on: boolean) {
+    this.el.classList.toggle('suppressed', on);
+    if (on) this.releaseAll();
   }
 
   private release(pointerId: number) {
@@ -75,6 +89,6 @@ export class TouchControls {
   /** 画面ボタンを出すか（body に touch-ui を付けると、シンプルレースの騎乗中だけ表示される） */
   setEnabled(on: boolean) {
     document.body.classList.toggle('touch-ui', on);
-    if (!on) [...this.active.keys()].forEach((id) => this.release(id));
+    if (!on) this.releaseAll();
   }
 }

@@ -1648,7 +1648,8 @@ body.betting #spectator-panel {
   margin: 0 4px;
   vertical-align: middle;
 }
-#bet-matrix .you {
+#bet-matrix .you,
+#result-bets .you {
   margin-left: 4px;
   padding: 0 4px;
   font-size: 9px;
@@ -2394,7 +2395,7 @@ body.q-shown #setup-screen {
 #touch-controls {
   display: none;
 }
-body.touch-ui[data-mode='race']:not(.betting):not(.replaying):not(.q-shown) #touch-controls {
+body.touch-ui[data-mode='race']:not(.betting):not(.replaying):not(.q-shown):not(.showing-result):not(.series-shown) #touch-controls {
   display: block;
 }
 #touch-controls {
@@ -2625,7 +2626,7 @@ body {
 }
 
 /* ---------- 画面ボタン：画面の下に固定（押しても位置は動かさない） ---------- */
-body.touch-ui[data-mode='race']:not(.betting):not(.replaying):not(.q-shown) #touch-controls {
+body.touch-ui[data-mode='race']:not(.betting):not(.replaying):not(.q-shown):not(.showing-result):not(.series-shown) #touch-controls {
   display: block;
 }
 #touch-controls {
@@ -2792,4 +2793,75 @@ body.touch-ui[data-mode='race'] #sfx-toggle {
     left: 90px;
     right: 210px;
   }
+}
+
+/* ---------- リザルト：ペナルティなし（走破）とペナルティ加算後（確定）の分離表示 ---------- */
+#result-table th.grp {
+  font-weight: 800;
+  border-bottom: 1px solid #3a4658;
+}
+#result-table th.raw,
+#result-table td.raw {
+  background: rgba(120, 170, 255, 0.07);
+}
+#result-table th.grp.raw {
+  color: #a9c6ff;
+}
+#result-table th.fin,
+#result-table td.fin {
+  background: rgba(255, 210, 58, 0.07);
+}
+#result-table th.grp.fin {
+  color: #ffd23a;
+}
+#result-table th.grp.pen {
+  color: #ff8a7a;
+}
+#result-table td.fin {
+  font-weight: 700;
+}
+#result-table td.pen-cell small {
+  line-height: 1.35;
+}
+#result-table .move {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  vertical-align: 2px;
+  border-radius: 3px;
+}
+#result-table .move.down {
+  color: #fff;
+  background: #c8382a;
+}
+#result-table .move.up {
+  color: #10240f;
+  background: #6fe07d;
+}
+#result-table .pen-summary {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #c8d0dc;
+}
+#result-table .pen-summary span {
+  display: inline-block;
+  margin: 2px 10px 2px 0;
+}
+#result-table .pen-summary .down b {
+  color: #ff7a6a;
+}
+#result-table .pen-summary .up b {
+  color: #6fe07d;
+}
+
+/* リザルト・シリーズ順位の表示中は、騎乗用の画面ボタンを必ず消す（JS 側でも suppressed を付ける） */
+#touch-controls.suppressed {
+  display: none !important;
+}
+#result-table .pen-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #8a96a8;
 }

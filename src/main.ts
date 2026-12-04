@@ -182,13 +182,14 @@ const lpToggle = document.getElementById('lp-toggle')!;
 const setStandingsView = (v: StandingsView) => {
   leftPanel.classList.toggle('st-compact', v === 'compact');
   leftPanel.classList.toggle('st-closed', v === 'closed');
-  leftPanel.dataset.view = v;
+  // data-view は使わない：コース確認の視点ボタン（[data-view]）と同じ名前だと、順位表のクリックで視点ボタンの処理が動いてしまう
+  leftPanel.dataset.standingsView = v;
   lpToggle.textContent = `順位表：${STANDINGS_LABEL[v]}`;
 };
 setStandingsView(window.matchMedia?.('(max-width: 1024px), (max-height: 600px)').matches ? 'compact' : 'full');
 lpToggle.addEventListener('click', () => {
   const order: StandingsView[] = ['full', 'compact', 'closed'];
-  const cur = (leftPanel.dataset.view as StandingsView) ?? 'full';
+  const cur = (leftPanel.dataset.standingsView as StandingsView) ?? 'full';
   setStandingsView(order[(order.indexOf(cur) + 1) % order.length]);
   lpToggle.blur();
 });
@@ -311,11 +312,29 @@ const setSpeed = (mul: number) => {
   speedButtons.forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === mul));
 };
 
+/**
+ * カメラで追える馬か。落馬（DNF）した馬はラチの外で止まったままなので、選ぶとカメラが止まって見える
+ * （順位表の一番下にいるため、先頭から ◀ で選ぶと落馬した馬に移ってしまっていた）
+ */
+const watchable = (h: RaceHorse) => !h.retired;
+
+/** 落馬した馬の代わりに追う馬：まだ走っている馬のうち、コース上で一番近い馬 */
+const nearestWatchable = (from: RaceHorse): RaceHorse | null => {
+  let best: RaceHorse | null = null;
+  for (const h of race.standings) {
+    if (!watchable(h)) continue;
+    if (!best || Math.abs(h.progress - from.progress) < Math.abs(best.progress - from.progress)) best = h;
+  }
+  return best;
+};
+
 /** 観戦モード：注目する馬（カメラ・HUD の対象）を切り替える */
 const setFocus = (h: RaceHorse) => {
-  if (h === race.focus) return;
+  if (h === race.focus || !watchable(h)) return;
   race.focus = h;
-  rig.retarget();
+  // 追従カメラ中なら新しい馬へ滑らかに移って追い続ける。追従していなかったら（全景などから）追従に戻す
+  if (rig.mode === 'follow') rig.retarget();
+  else if (rig.followEnabled) rig.follow();
   refreshJockeyHeads();
   standings.refresh();
 };
@@ -391,6 +410,8 @@ const replaySpeedBtns = document.querySelectorAll<HTMLButtonElement>('[data-repl
 const showResults = () => {
   resultShown = true;
   document.body.classList.add('showing-result');
+  // 騎乗用の画面ボタン（タッチ操作）はリザルトの上に残さない
+  touchControls.setSuppressed(true);
   // シリーズ戦：このレースの結果をポイントにして記録し、次のラウンドへ進めて保存する（1 レースにつき 1 回）
   if (series && inSeries && !seriesRecorded && race.phase === 'finished') {
     seriesRecorded = true;
@@ -402,17 +423,26 @@ const showResults = () => {
   }
   resultScreen.setSeries(inSeries);
   resultScreen.show(race);
-  // ベッティングの精算（1 レースにつき 1 回）：的中した買い目の払戻（賭け金 × オッズ）を所持金に加える
-  if (race.phase === 'finished' && currentBets.length > 0 && !betReport) {
-    betReport = settleBets(currentBets, race);
-    bank.deposit(betReport.totalPayout);
-  }
-  resultScreen.showBets(betReport, bank.balance, race.horses.length);
+  settleIfFinished();
+  // 精算前（レースが終わっていない）なら、買い目は「未確定」として出す
+  resultScreen.showBets(betReport, bank.balance, race.horses.length, betReport ? [] : currentBets);
 };
+
+/**
+ * ベッティングの精算（1 レースにつき 1 回）：全馬がゴール（または落馬）した時点で、的中した買い目の払戻（賭け金 × オッズ）を
+ * 所持金に加える。自分が騎乗する馬への買い目（DNF 以外）もほかの馬と同じに判定する。
+ * リザルトを開くのを待たずにレース終了の時点で精算する（リザルトの前にやり直し・タイトルへ戻っても払戻が消えないように）
+ */
+function settleIfFinished() {
+  if (race.phase !== 'finished' || betReport || currentBets.length === 0) return;
+  betReport = settleBets(currentBets, race);
+  bank.deposit(betReport.totalPayout);
+}
 
 const hideResults = () => {
   resultScreen.hide();
   document.body.classList.remove('showing-result');
+  touchControls.setSuppressed(false);
 };
 
 const setReplaySpeed = (speed: number) => {
@@ -1049,7 +1079,7 @@ onClick(document.getElementById('btn-series')!, () => openSetup('series'));
 document.querySelectorAll<HTMLButtonElement>('.to-title').forEach((b) => onClick(b, showTitle));
 
 // シンプルレース（コース確認用の視点切替）
-document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
+document.querySelectorAll<HTMLButtonElement>('button[data-view]').forEach((b) => {
   onClick(b, () => rig.goTo(b.dataset.view as ViewId));
 });
 previewButtons.forEach((b) => onClick(b, () => togglePreview(b.dataset.preview === 'pit')));
@@ -1062,7 +1092,9 @@ onClick(document.getElementById('sp-next')!, () => setFocus(neighbor(1)));
 camButtons.forEach((b) => onClick(b, () => rig.follow(b.dataset.cam as FollowStyle)));
 speedButtons.forEach((b) => onClick(b, () => setSpeed(Number(b.dataset.speed))));
 standings.onSelect = (h) => {
-  if (appMode === 'spectate') setFocus(h);
+  if (appMode !== 'spectate') return;
+  if (!watchable(h)) race.notify('落馬した馬はカメラで追えません', 1.6);
+  else setFocus(h);
 };
 
 // リザルト・リプレイ
@@ -1100,9 +1132,15 @@ window.addEventListener('keydown', () => sfx.unlock());
 
 /** 順位で 1 つ上（-1）/ 下（+1）の馬 */
 function neighbor(dir: 1 | -1): RaceHorse {
-  const i = race.standings.indexOf(race.focus);
-  const n = race.standings.length;
-  return race.standings[(i + dir + n) % n];
+  const list = race.standings;
+  const n = list.length;
+  const i = list.indexOf(race.focus);
+  // 落馬した馬は飛ばす（全頭落馬なら今の馬のまま）
+  for (let k = 1; k < n; k++) {
+    const h = list[(i + dir * k + n * k) % n];
+    if (watchable(h)) return h;
+  }
+  return race.focus;
 }
 
 const KEY_VIEWS: Record<string, ViewId> = { Digit1: 'overview', Digit2: 'hill', Digit3: 'pit', Digit4: 'finish' };
@@ -1334,6 +1372,11 @@ renderer.setAnimationLoop((time) => {
     // フレームが重い時（dt が大きい時）は 1/60 秒程度に刻んで、高速再生でも 1 回の進みを小さく保つ
     const sub = Math.max(1, Math.ceil(dt * 60 - 0.25));
     for (let k = 0; k < speedMultiplier * sub; k++) race.update(dt / sub, NO_CONTROLS);
+    // 注目していた馬が落馬した：倒れる様子を少し見せてから、近くを走っている馬へカメラを移す（止まった馬を映し続けない）
+    if (race.focus.retired && race.time - race.focus.retireTime > 2.5) {
+      const next = nearestWatchable(race.focus);
+      if (next) setFocus(next);
+    }
   }
 
   // シンプルレースで落馬したら、倒れる様子を少し見せてから観戦カメラへ
@@ -1356,6 +1399,7 @@ renderer.setAnimationLoop((time) => {
     commentary.update(dt, race);
     // --- 全馬ゴール（レース終了）から 2.5 秒でリザルト ---
     if (race.phase === 'finished') {
+      settleIfFinished();
       finishedAt ??= race.clock;
       if (!resultShown && race.clock - finishedAt > 2.5) showResults();
     }

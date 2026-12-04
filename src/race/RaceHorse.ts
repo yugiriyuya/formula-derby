@@ -29,6 +29,12 @@ export const NO_CONTROLS: HorseControls = { accelerate: false, brake: false, ste
  */
 export type PitPhase = 'none' | 'approach' | 'lane' | 'stopped';
 
+/** タイムペナルティの種類：接触 / ムチ超過 / STOP & GO 未消化 */
+export type PenaltyKind = 'contact' | 'whip' | 'stopGo';
+/** 科されたタイムペナルティの合計（秒）と回数 */
+export type PenaltyLog = Record<PenaltyKind, number> & Record<`${PenaltyKind}Count`, number>;
+export const emptyPenaltyLog = (): PenaltyLog => ({ contact: 0, contactCount: 0, whip: 0, whipCount: 0, stopGo: 0, stopGoCount: 0 });
+
 /**
  * 1 頭の走行状態と物理。描画やキー入力には依存しない（AI 馬にもそのまま使う）。
  * 位置は s（コース上の距離）と lateral（横位置, + が内側）で持つ（単位はブロック）。
@@ -97,6 +103,8 @@ export class RaceHorse {
   lastContactPenalty: { victim: RaceHorse; at: number; seconds: number } | null = null;
   /** このレースで接触ペナルティを受けた回数（k 回目は +0.1 × k 秒） */
   contactCount = 0;
+  /** 科されたタイムペナルティの内訳（秒・回数）。リザルトで「何のペナルティで何秒」かを出す */
+  penaltyLog: PenaltyLog = emptyPenaltyLog();
 
   // --- リザルト用の計測（次のフェーズのリザルト画面で使う） ---
   /** 単勝オッズ（倍）と人気順（1 = 1 番人気）。レース前に Race が決める */
@@ -251,6 +259,7 @@ export class RaceHorse {
     this.lastHitAt = -Infinity;
     this.lastContactPenalty = null;
     this.contactCount = 0;
+    this.penaltyLog = emptyPenaltyLog();
     this.overtakes = 0;
     this.distance = 0;
     this.startedBehindLine = this.track.diff(this.s, this.track.def.finishS) < 0;
@@ -340,8 +349,14 @@ export class RaceHorse {
   }
 
   /** タイムペナルティを加える（0.1 秒単位にそろえる。0.1 + 0.2 の端数が表示に出ないように） */
-  addPenalty(seconds: number) {
+  addPenalty(seconds: number, kind?: PenaltyKind) {
     this.penaltySeconds = Math.max(0, Math.round((this.penaltySeconds + seconds) * 10) / 10);
+    if (kind) {
+      const log = this.penaltyLog;
+      log[kind] = Math.max(0, Math.round((log[kind] + seconds) * 10) / 10);
+      // 取り消し（マイナス）は回数に数えない
+      if (seconds > 0) log[`${kind}Count`]++;
+    }
   }
 
   /** STOP & GO を科す（次のピットインを強制） */
@@ -478,7 +493,7 @@ export class RaceHorse {
       this.speed += C.whipImpulse * this.whipPower * this.style.whipPower * this.windWhipFactor;
       // 1 周 5 回目以降のムチ（上限 4 回の超過）は超過 1 回ごとに +0.5 秒
       if (this.whipsThisLap >= C.whipPenaltyCount) {
-        this.addPenalty(C.whipPenaltySeconds);
+        this.addPenalty(C.whipPenaltySeconds, 'whip');
         this.onPenalty?.(this, C.whipPenaltySeconds, 'EXCESSIVE WHIP');
       }
     }

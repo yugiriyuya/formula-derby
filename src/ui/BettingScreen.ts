@@ -189,7 +189,8 @@ export class BettingScreen {
     const odds = m.odds[this.selected.row][this.selected.col];
     const same = this.bets.find((b) => b.entryId === h.entry.id && b.pick === pick);
     if (same) same.stake += this.stake;
-    else this.bets.push({ entryId: h.entry.id, horseName: h.entry.horse.name, postNumber: h.postNumber, pick, odds, stake: this.stake });
+    else
+      this.bets.push({ entryId: h.entry.id, horseName: h.entry.horse.name, postNumber: h.postNumber, pick, odds, stake: this.stake, own: h === this.player });
     this.renderSlip();
   }
 

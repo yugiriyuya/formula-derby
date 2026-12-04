@@ -61,6 +61,8 @@ export interface Bet {
   pick: number | 'DNF';
   odds: number;
   stake: number;
+  /** シンプルレースで自分が騎乗する馬への買い目（DNF 以外は買える。リザルトで YOU と表示） */
+  own?: boolean;
 }
 
 /** 的中判定の結果 */
@@ -87,7 +89,10 @@ export function actualResult(h: RaceHorse): number | 'DNF' {
 /** レース後の的中判定。払戻 = 賭け金 × オッズ（円未満は切り捨て） */
 export function settleBets(bets: readonly Bet[], race: Race): BetReport {
   const settled = bets.map((b) => {
-    const h = race.horses.find((x) => x.entry.id === b.entryId);
+    // 自分が騎乗する馬もほかの馬と同じに判定する（出走表の ID で探し、念のため馬番・馬名でも探す）
+    const h =
+      race.horses.find((x) => x.entry.id === b.entryId) ??
+      race.horses.find((x) => x.postNumber === b.postNumber && x.entry.horse.name === b.horseName);
     const actual = h ? actualResult(h) : 'DNF';
     const hit = actual === b.pick;
     return { ...b, actual, hit, payout: hit ? Math.floor(b.stake * b.odds) : 0 };

@@ -121,9 +121,13 @@ export class CameraRig {
   private followFresh = true;
   private enterBlend = 1;
   private readonly enterFrom = { position: new THREE.Vector3(), look: new THREE.Vector3() };
-  /** 中継俯瞰カメラのなめらかにした位置・注視点 */
-  private readonly broadcastPos = new THREE.Vector3();
-  private readonly broadcastLook = new THREE.Vector3();
+  /**
+   * 中継俯瞰カメラのなめらかにした位置・注視点。馬からの相対位置で持つので、馬が速くても（2〜4 倍速でも）置いていかれない
+   */
+  private readonly broadcastOff = new THREE.Vector3();
+  private readonly broadcastLookOff = new THREE.Vector3();
+  /** 追従する馬が変わった直後（次の更新で、進行方向・中継カメラの位置を新しい馬に合わせ直す） */
+  private retargeted = false;
   /** ピットカメラ中か（抜ける時に元の視点へなめらかに戻す） */
   private pitCam = false;
   private readonly pitCamPos = new THREE.Vector3();
@@ -203,9 +207,8 @@ export class CameraRig {
   follow(style: FollowStyle = this.followStyle) {
     if (!this.followSource) return;
     if (style === 'broadcast' && this.followStyle !== 'broadcast') {
-      // 中継俯瞰は今のカメラ位置からゆっくり引いていく
-      this.broadcastPos.copy(this.camera.position);
-      this.broadcastLook.copy(this.controls.target);
+      // 中継俯瞰は今のカメラ位置からゆっくり引いていく（馬からの相対位置で持つ）
+      this.setBroadcastFromCamera(this.followSource().position);
     }
     this.followStyle = style;
     // 別の視点から来た時は、今の位置から馬の後ろへ滑らかに寄っていく
@@ -213,11 +216,30 @@ export class CameraRig {
     this.setMode('follow');
   }
 
-  /** 追従する馬が変わった時：今のカメラ位置から新しい馬へ滑らかに移る */
+  /**
+   * 追従する馬が変わった時：今のカメラ位置から新しい馬へ滑らかに移る（約 0.8 秒）。
+   * どの視点（後方・騎手・中継俯瞰・スタンド）でも、移り終えたら新しい馬の位置・進行方向に合わせて追い続ける
+   */
   retarget() {
     this.enterFrom.position.copy(this.camera.position);
     this.enterFrom.look.copy(this.controls.target);
     this.enterBlend = 0;
+    this.retargeted = true;
+  }
+
+  /** 中継俯瞰の相対位置を、今のカメラ位置・注視点から作る */
+  private setBroadcastFromCamera(anchor: THREE.Vector3) {
+    this.broadcastOff.copy(this.camera.position).sub(anchor);
+    this.broadcastLookOff.copy(this.controls.target).sub(anchor);
+  }
+
+  /** 馬を切り替えた直後の補間：移る前のカメラ位置・注視点から、新しい馬の視点へ */
+  private blendEnter(dt: number, position: THREE.Vector3, look: THREE.Vector3) {
+    if (this.enterBlend >= 1) return;
+    this.enterBlend = Math.min(1, this.enterBlend + dt / ENTER_BLEND_SECONDS);
+    const e = smoothstep(this.enterBlend);
+    position.lerpVectors(this.enterFrom.position, position, e);
+    look.lerpVectors(this.enterFrom.look, look, e);
   }
 
   /** C キー：追従中なら次の視点へ（followStyles の順）、それ以外なら追従に戻る */
@@ -339,6 +361,12 @@ export class CameraRig {
   /** 追従カメラを動かし、その時の目標視野角を返す */
   private updateFollow(dt: number, a: FollowAnchor): number {
     if (this.followStyle !== 'topdown') this.camera.up.set(0, 1, 0);
+    // 追従する馬が変わった：進行方向は新しい馬のものにすぐ合わせる（前の馬の向きを引きずらない）
+    const switched = this.retargeted;
+    if (switched) {
+      this.retargeted = false;
+      this.smoothDir.copy(a.dir);
+    }
     // ピットボックスで停止中は、鳥瞰以外ならピットカメラ（蹄鉄交換のクルーが確実に見える）
     if (a.pitStopped && this.followStyle !== 'topdown') return this.updatePitCam(dt, a);
     if (this.pitCam) {
@@ -347,21 +375,24 @@ export class CameraRig {
       this.enterFrom.position.copy(this.camera.position);
       this.enterFrom.look.copy(this.followLook);
       this.enterBlend = 0;
-      this.broadcastPos.copy(this.camera.position);
-      this.broadcastLook.copy(this.followLook);
+      this.broadcastOff.copy(this.camera.position).sub(a.position);
+      this.broadcastLookOff.copy(this.followLook).sub(a.position);
     }
     if (this.followStyle === 'stand') {
       // スタンドから：位置は固定、注目している馬を首を振って追い、遠い時はズームで寄る
       const eye = this.standEye();
       const target = a.position.clone().setY(a.position.y + 1.2);
-      if (this.followFresh) this.followLook.copy(target);
+      if (this.followFresh || switched) this.followLook.copy(target);
       else this.followLook.lerp(target, 1 - Math.exp(-dt * 5));
+      // 馬を切り替えた直後は、前の馬を見ていた向きから首を振って新しい馬へ
+      const look = this.followLook.clone();
+      const pos = eye.clone();
+      this.blendEnter(dt, pos, look);
       this.camera.position.copy(eye);
-      this.camera.lookAt(this.followLook);
-      this.controls.target.copy(this.followLook);
+      this.camera.lookAt(look);
+      this.controls.target.copy(look);
       this.followFresh = false;
-      this.enterBlend = 1;
-      const dist = eye.distanceTo(this.followLook);
+      const dist = eye.distanceTo(look);
       // 画面の縦に約 24m（馬群）が入る視野角。遠いほど狭く（ズーム）
       return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(10 / dist)), 9, 55);
     }
@@ -409,16 +440,21 @@ export class CameraRig {
         .addScaledVector(this.smoothDir, -BROADCAST_BACK_M / mpb);
       desired.y = a.position.y + BROADCAST_HEIGHT_M / mpb;
       look.copy(a.position).addScaledVector(this.smoothDir, 10 / mpb);
-      // ゆっくりパンする（中継カメラらしく）。切り替え直後は位置を合わせる
-      const k = this.followFresh ? 1 : 1 - Math.exp(-dt * 1.8);
-      this.broadcastPos.lerp(desired, k);
-      this.broadcastLook.lerp(look, Math.min(1, k * 2));
-      this.camera.position.copy(this.broadcastPos);
-      this.followLook.copy(this.broadcastLook);
+      // ゆっくりパンする（中継カメラらしく）。馬からの相対位置をなめらかにするので、馬は必ず画面に入り続ける。
+      // 開始直後・馬を切り替えた直後は相対位置を新しい馬に合わせ（移る動きは blendEnter が補間する）
+      const offPos = desired.sub(a.position);
+      const offLook = look.sub(a.position);
+      const k = this.followFresh || switched ? 1 : 1 - Math.exp(-dt * 1.8);
+      this.broadcastOff.lerp(offPos, k);
+      this.broadcastLookOff.lerp(offLook, Math.min(1, k * 2));
+      const pos = a.position.clone().add(this.broadcastOff);
+      const lk = a.position.clone().add(this.broadcastLookOff);
+      this.blendEnter(dt, pos, lk);
+      this.camera.position.copy(pos);
+      this.followLook.copy(lk);
       this.camera.lookAt(this.followLook);
       this.controls.target.copy(this.followLook);
       this.followFresh = false;
-      this.enterBlend = 1;
       return BROADCAST_FOV;
     }
     if (this.followStyle === 'jockey') {
@@ -433,12 +469,7 @@ export class CameraRig {
       look.y = a.position.y + CHASE_LOOK_HEIGHT;
     }
 
-    if (this.enterBlend < 1) {
-      this.enterBlend = Math.min(1, this.enterBlend + dt / ENTER_BLEND_SECONDS);
-      const e = smoothstep(this.enterBlend);
-      desired.lerpVectors(this.enterFrom.position, desired, e);
-      look.lerpVectors(this.enterFrom.look, look, e);
-    }
+    this.blendEnter(dt, desired, look);
 
     this.camera.position.copy(desired);
     this.followLook.copy(look);

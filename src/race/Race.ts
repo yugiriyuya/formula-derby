@@ -4,7 +4,7 @@ import { teammateIndex, teamsOf, type ConstructorData, type EntryData } from '..
 import { AIController, type AIContext } from './AIController';
 import type { TurfWear } from './TurfWear';
 import { RACE_CONFIG, raceFormat, type RaceFormat } from './raceConfig';
-import { NO_CONTROLS, RaceHorse, type HorseControls, type PitWorkResult } from './RaceHorse';
+import { NO_CONTROLS, RaceHorse, type HorseControls, type PenaltyLog, type PitWorkResult } from './RaceHorse';
 import { SafetyHorse, type SafetyState } from './SafetyHorse';
 import { ReplayRecorder } from './ReplayRecorder';
 import { computeOddsMatrix, type OddsMatrix } from '../betting/odds';
@@ -70,7 +70,14 @@ export interface RaceResultRow {
   popularity: number;
   /** ペナルティ込みのタイム（秒）。ゴール前・落馬は null */
   time: number | null;
+  /** ペナルティを加える前の、実際にゴール板を通過したタイム（秒。ピットで消化したペナルティの停止時間は含む） */
+  rawTime: number | null;
+  /** ペナルティなしの着順（実際にゴール板を通過した順）。ゴール前・落馬は null */
+  rawPosition: number | null;
+  /** ゴール後にタイムへ加算したペナルティ（秒） */
   penaltySeconds: number;
+  /** 科されたペナルティの内訳（接触・ムチ超過・STOP & GO 未消化。ピットで消化した分も含む） */
+  penaltyLog: PenaltyLog;
   /** ピットで消化したペナルティ（秒。タイムには含まない） */
   penaltyServed: number;
   /** ファステストラップ（秒）と何周目か。レース全体の最速なら isFastestLap */
@@ -594,7 +601,10 @@ export class Race {
    */
   results(): RaceResultRow[] {
     const fastest = this.fastestLapHolder();
+    // ペナルティなしの着順：実際にゴール板を通過した順
+    const crossed = this.horses.filter((h) => h.finishTime !== null && !h.retired).sort((a, b) => a.finishTime! - b.finishTime!);
     return this.standings.map((h) => {
+      const raw = crossed.indexOf(h);
       const fl = h.fastestLap;
       return {
         position: h.retired ? null : (h.finishPosition ?? this.positionOf(h)),
@@ -606,7 +616,10 @@ export class Race {
         odds: h.odds,
         popularity: h.popularity,
         time: this.correctedTime(h),
+        rawTime: h.finishTime,
+        rawPosition: raw >= 0 ? raw + 1 : null,
         penaltySeconds: h.penaltySeconds,
+        penaltyLog: { ...h.penaltyLog },
         penaltyServed: h.penaltyServed,
         fastestLap: fl?.time ?? null,
         fastestLapNumber: fl?.lap ?? null,
@@ -734,7 +747,7 @@ export class Race {
     if (cause === 'rail' && by && !by.retired && this.clock - h.lastHitAt < C.crashBlameWindow) {
       const lp = by.lastContactPenalty;
       if (lp && lp.victim === h && this.clock - lp.at < C.crashBlameWindow) {
-        by.addPenalty(-lp.seconds);
+        by.addPenalty(-lp.seconds, 'contact');
         by.lastContactPenalty = null;
       }
       by.giveStopAndGo();
@@ -771,7 +784,7 @@ export class Race {
     this.contactTimes.set(key, this.clock);
     aggressor.contactCount++;
     const seconds = Math.round(C.contactPenaltyStep * aggressor.contactCount * 10) / 10;
-    aggressor.addPenalty(seconds);
+    aggressor.addPenalty(seconds, 'contact');
     aggressor.lastContactPenalty = { victim, at: this.clock, seconds };
     this.report(
       aggressor,
@@ -975,7 +988,7 @@ export class Race {
       if (horse.stopGoPending) {
         horse.stopGoPending = false;
         horse.pitRequested = false;
-        horse.addPenalty(RACE_CONFIG.unservedStopGoPenalty);
+        horse.addPenalty(RACE_CONFIG.unservedStopGoPenalty, 'stopGo');
         this.report(horse, `PENALTY +${RACE_CONFIG.unservedStopGoPenalty}s: STOP & GO NOT SERVED — ${horse.postNumber}番 ${horse.entry.horse.name}`);
       }
       // 着順はペナルティ込みのタイムで決める（後からゴールした馬に抜かれることもある）
