@@ -1,3 +1,4 @@
+import { NEUTRAL_FIT, type FormLevel, type TrackFit } from '../data/aptitude';
 import type { CourseTrack } from '../course/CourseTrack';
 import { HORSESHOES, HORSESHOE_ORDER, MAX_WEAR_PENALTY, type HorseshoeType, type TrackCondition } from '../data/horseshoes';
 import { constructorOf, type EntryData } from '../data/roster';
@@ -146,6 +147,11 @@ export class RaceHorse {
   finalKick = 0;
   /** 能力の倍率（設定の「AI の強さ」。AI が走らせる馬だけ 1 以外になる） */
   abilityFactor = 1;
+  /** 当日の体調（パドック気配。+2 絶好調 〜 -2 不調）と気配コメント。レースごとに Race が抽選する */
+  form: FormLevel = 0;
+  formComment = '';
+  /** 馬場適性（今日のコース・馬場状態）と体調をまとめた、最高速・加速・スタミナ消費の倍率（Race が restart で決める） */
+  fit: TrackFit = NEUTRAL_FIT;
   /** 進行方向の風速（m/s。追い風が +、向かい風が -）。Race が毎フレーム設定する */
   windAlong = 0;
   /** スタート時に履く蹄鉄（AI の作戦で決める。null なら出走表のとおり） */
@@ -387,6 +393,8 @@ export class RaceHorse {
     const st = this.entry.horse.stats;
     let top = C.topSpeedBase + st.speed * C.topSpeedPerStat;
     top *= this.abilityFactor;
+    // 馬場適性・体調
+    top *= this.fit.speed;
     top *= HORSESHOES[this.shoe].grip[condition] * (1 - MAX_WEAR_PENALTY * this.shoeWear);
     if (this.stamina < C.staminaTiredThreshold) {
       top *= 1 - C.staminaTiredPenalty * (1 - this.stamina / C.staminaTiredThreshold);
@@ -510,7 +518,7 @@ export class RaceHorse {
       }
     }
 
-    let accel = C.accelBase + st.power * C.accelPerStat;
+    let accel = (C.accelBase + st.power * C.accelPerStat) * this.fit.accel;
     if (this.whipBoost > 0) accel *= 1 + (C.whipAccelMultiplier - 1) * this.whipPower * this.style.whipPower;
     if (this.finalKick > 0) accel *= C.kickAccelMultiplier;
     if (this.startBoost > 0) accel *= C.rocketAccelMultiplier;
@@ -546,7 +554,8 @@ export class RaceHorse {
         // スリップストリーム中は風よけで消耗が大きく減る
         // 脚質：逃げ・先行は前で風を受けるぶん消耗しやすく、差し・追込は道中に脚をためやすい
         const styleDrain = this.paceLevel === 'high' ? this.style.highPaceDrain : this.style.cruiseDrain;
-        rate *= pace.drain * styleDrain * C.staminaDrainScale * this.staminaScale * (1 - C.slipstreamDrainCut * this.slipstream);
+        // 馬場適性（道悪・ダート）と体調でも減り方が変わる
+        rate *= pace.drain * styleDrain * C.staminaDrainScale * this.staminaScale * this.fit.drain * (1 - C.slipstreamDrainCut * this.slipstream);
         // 先頭・前に風よけのいない逃げ馬は空気抵抗をまともに受ける
         if ((this.leading || this.entry.horse.style === 'nige') && this.slipstream < 0.2) rate *= this.leadDrag;
       }

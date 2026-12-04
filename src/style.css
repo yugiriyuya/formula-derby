@@ -2865,3 +2865,267 @@ body.touch-ui[data-mode='race'] #sfx-toggle {
   font-size: 11px;
   color: #8a96a8;
 }
+
+/* =====================================================================
+   馬場適性・パドック（体調）
+   ===================================================================== */
+.form-badge,
+.apt-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 15px;
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+.form-badge.f4 { color: #10240f; background: #6fe07d; }
+.form-badge.f3 { color: #10240f; background: #b6eaa0; }
+.form-badge.f2 { color: #ddd; background: rgba(255, 255, 255, 0.14); }
+.form-badge.f1 { color: #2a1500; background: #f2b25a; }
+.form-badge.f0 { color: #fff; background: #c8382a; }
+.apt-badge { min-width: 15px; text-align: center; }
+.apt-badge.rS { color: #111; background: #ffd23a; }
+.apt-badge.rA { color: #10240f; background: #6fe07d; }
+.apt-badge.rB { color: #ddd; background: rgba(255, 255, 255, 0.16); }
+.apt-badge.rC { color: #2a1500; background: #f2b25a; }
+.apt-badge.rD { color: #fff; background: #c8382a; }
+
+#bet-screen .bet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+#bet-screen .bet-tabs button {
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 12px;
+  color: #ccd;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #3a4658;
+  cursor: pointer;
+}
+#bet-screen .bet-tabs button.active {
+  color: #111;
+  font-weight: 800;
+  background: #ffd23a;
+  border-color: #ffd23a;
+}
+#bet-screen .bet-ground {
+  margin-left: auto;
+  font-size: 12px;
+  color: #aab;
+}
+#bet-screen .bet-ground b {
+  color: #fff;
+}
+#bet-paddock {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+#bet-screen.paddock-tab #bet-matrix {
+  display: none;
+}
+#bet-screen.paddock-tab #bet-paddock {
+  display: block;
+}
+#bet-paddock table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+#bet-paddock th,
+#bet-paddock td {
+  padding: 3px 6px;
+  text-align: center;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+#bet-paddock thead th {
+  font-size: 11px;
+  font-weight: normal;
+  color: #9aa6b8;
+}
+#bet-paddock th.hz {
+  text-align: left;
+}
+#bet-paddock th.hz small {
+  margin-left: 4px;
+  color: #889;
+}
+#bet-paddock th.hz .sw {
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin: 0 4px;
+  vertical-align: -1px;
+}
+#bet-paddock td.cmt,
+#bet-paddock th.cmt {
+  text-align: left;
+  color: #c8d0dc;
+}
+#bet-paddock th.on,
+#bet-paddock td.apt.on {
+  background: rgba(255, 210, 58, 0.1);
+}
+#bet-paddock thead th.on {
+  color: #ffd23a;
+  font-weight: 800;
+}
+#bet-paddock td.apt:not(.on) .apt-badge {
+  opacity: 0.45;
+}
+#bet-paddock td.odds small {
+  margin-left: 4px;
+  color: #889;
+}
+#bet-paddock tr.me td,
+#bet-paddock tr.me th {
+  background: rgba(255, 210, 58, 0.08);
+}
+#bet-paddock .you {
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 900;
+  color: #111;
+  background: #ffd23a;
+}
+.dark-horse {
+  display: inline-block;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff;
+  background: #d8338a;
+  border-radius: 2px;
+}
+#bet-paddock .paddock-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #8a96a8;
+  white-space: normal;
+}
+.edit-table select.apt {
+  width: 44px;
+}
+.edit-table th.apt-h {
+  font-size: 10px;
+}
+#setup-screen .opts.players button small.apt-line {
+  color: #c9b46a;
+}
+
+/* =====================================================================
+   練習走行（1 周フリー走行）
+   ===================================================================== */
+#title-screen .mode-card.practice {
+  --accent: #2fd08a;
+}
+#setup-screen .rivals-row,
+#setup-screen[data-mode='practice'] .laps-row,
+#setup-screen[data-mode='practice'] .field-row,
+#setup-screen[data-mode='practice'] .qual-row,
+#setup-screen[data-mode='practice'] .weather-row,
+#setup-screen[data-mode='series'] .going-row {
+  display: none;
+}
+#setup-screen[data-mode='practice'] .rivals-row {
+  display: flex;
+}
+#setup-screen[data-mode='practice'] #setup-start {
+  color: #062014;
+  background: #2fd08a;
+}
+#practice-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+#practice-panel.show {
+  display: flex;
+}
+#practice-panel .pp-box {
+  width: min(560px, 94vw);
+  padding: 16px 22px 18px;
+  color: #fff;
+  pointer-events: auto;
+  background: rgba(10, 14, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 5px solid #2fd08a;
+}
+#practice-panel .pp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+#practice-panel .pp-head b {
+  font-size: 22px;
+  letter-spacing: 3px;
+  color: #2fd08a;
+}
+#practice-panel .pp-head span {
+  color: #aab;
+}
+#practice-panel .pp-time {
+  font-size: 40px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+#practice-panel .pp-time.dnf {
+  color: #ff6b5a;
+}
+#practice-panel .pp-best {
+  margin-left: 12px;
+  font-size: 15px;
+  color: #ffd23a;
+  vertical-align: 8px;
+}
+#practice-panel .pp-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #c8d0dc;
+}
+#practice-panel .pp-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+#practice-panel .pp-buttons button {
+  flex: 1;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  background: #2a3442;
+  border: 1px solid #3a4658;
+  cursor: pointer;
+}
+#practice-panel .pp-buttons #pp-retry {
+  color: #062014;
+  background: #2fd08a;
+  border-color: #2fd08a;
+}
+#practice-panel .pp-buttons button:hover {
+  filter: brightness(1.15);
+}
+/* 練習走行の結果を出している間は、実況・中央のメッセージを重ねない */
+body.practice-done #commentary,
+body.practice-done #center-msg {
+  display: none !important;
+}
+#setup-screen[data-mode='practice'] .setup-box {
+  border-top-color: #2fd08a;
+}

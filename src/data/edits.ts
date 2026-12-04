@@ -1,5 +1,6 @@
 import { CONSTRUCTORS, ENTRIES, type HorseStats } from './roster';
 import type { RunningStyle } from './runningStyles';
+import { isAptRank, type Aptitude } from './aptitude';
 
 /**
  * 設定（エディット）。ブラウザに保存し、起動時に出走表（CONSTRUCTORS / ENTRIES）へ上書きする。
@@ -16,6 +17,8 @@ export interface EntryEdit {
   strategy?: number;
   stats?: Partial<HorseStats>;
   style?: RunningStyle;
+  /** 馬場適性（スピード芝 / 道悪 / ダート） */
+  aptitude?: Partial<Aptitude>;
 }
 
 export interface ConstructorEdit {
@@ -74,7 +77,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const stat = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(clamp(v, 1, 10)) : fallback);
 const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20) : fallback);
 
-/** 起動時に出走表へ反映する（名前・能力値・脚質・ピットクルー） */
+/** 起動時に出走表へ反映する（名前・能力値・脚質・馬場適性・ピットクルー） */
 export function applyEdits(e: GameEdits) {
   for (const c of CONSTRUCTORS) {
     const ed = e.constructors[c.id];
@@ -89,6 +92,12 @@ export function applyEdits(e: GameEdits) {
     en.jockey.name = text(ed.jockeyName, en.jockey.name);
     en.jockey.strategy = stat(ed.strategy, en.jockey.strategy);
     if (ed.style) en.horse.style = ed.style;
+    if (ed.aptitude) {
+      const a = en.horse.aptitude;
+      if (isAptRank(ed.aptitude.turf)) a.turf = ed.aptitude.turf;
+      if (isAptRank(ed.aptitude.wet)) a.wet = ed.aptitude.wet;
+      if (isAptRank(ed.aptitude.dirt)) a.dirt = ed.aptitude.dirt;
+    }
     if (ed.stats) {
       const s = en.horse.stats;
       s.speed = stat(ed.stats.speed, s.speed);

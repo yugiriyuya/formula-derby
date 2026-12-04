@@ -3,10 +3,35 @@ import type { OddsMatrix } from '../betting/odds';
 import { bracketColor } from '../data/brackets';
 import { constructorOf } from '../data/roster';
 import type { RaceHorse } from '../race/RaceHorse';
+import { APT_KINDS, formInfo, goingInfo, rankOfScore, type AptKind, type Going } from '../data/aptitude';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const pickLabel = (pick: number | 'DNF', n: number) => (pick === 'DNF' ? 'DNF' : pick === n ? `${pick}着（最下位）` : `${pick}着`);
+
+/** 今日の馬場（コースの路面・馬場状態）。パドックで「今日効く適性」を強調する */
+export interface BetGround {
+  surface: 'turf' | 'dirt';
+  going: Going;
+}
+
+/** 今日の馬場で効く適性（ダートならダート、芝の良馬場ならスピード芝、湿っていれば道悪も） */
+export function activeAptitudes(g: BetGround): AptKind[] {
+  const w = goingInfo(g.going).wet;
+  if (g.surface === 'dirt') return w > 0.5 ? ['dirt', 'wet'] : ['dirt'];
+  if (w === 0) return ['turf'];
+  return w >= 0.5 ? ['wet'] : ['turf', 'wet'];
+}
+
+/** 体調・今日の馬場適性の小さな印（オッズ表の馬名の横・パドック） */
+export function formBadge(h: RaceHorse): string {
+  const f = formInfo(h.form);
+  return `<span class="form-badge f${h.form + 2}" title="体調：${f.label}（${esc(h.formComment)}）">${f.mark}${f.label}</span>`;
+}
+export function todayRankBadge(h: RaceHorse): string {
+  const r = rankOfScore(h.fit.score);
+  return `<span class="apt-badge r${r}" title="今日の馬場への適性">${r}</span>`;
+}
 
 /** 金額ボタン（円） */
 const STAKES = [10_000, 50_000, 100_000];
@@ -32,6 +57,9 @@ export class BettingScreen {
   private pending = false;
   private pendingDone = -1;
   private readonly statusEl = document.getElementById('bet-status')!;
+  private readonly paddockEl = document.getElementById('bet-paddock')!;
+  private ground: BetGround = { surface: 'turf', going: 'ryo' };
+  private tab: 'odds' | 'paddock' = 'odds';
 
   onConfirm?: (bets: Bet[]) => void;
   onSkip?: () => void;
@@ -68,6 +96,9 @@ export class BettingScreen {
         this.renderSelection();
       } else if (b.id === 'bet-add') this.addSelected();
     });
+    this.el.querySelectorAll<HTMLButtonElement>('[data-bet-tab]').forEach((b) =>
+      b.addEventListener('click', () => this.setTab(b.dataset.betTab as 'odds' | 'paddock')),
+    );
     this.slipEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button[data-remove]') as HTMLButtonElement | null;
       if (!b) return;
@@ -85,10 +116,27 @@ export class BettingScreen {
     document.body.classList.remove('betting');
   }
 
-  /** @param player シンプルレースで自分が操作する馬（その馬の DNF は買えない）。観戦モードは null */
-  show(matrix: OddsMatrix, player: RaceHorse | null, title: string) {
+  /** オッズ表 ⇔ パドック（各馬の当日の体調・馬場適性）の切り替え。買い目リストはどちらでもそのまま */
+  private setTab(tab: 'odds' | 'paddock') {
+    this.tab = tab;
+    this.el.querySelectorAll<HTMLButtonElement>('[data-bet-tab]').forEach((b) => b.classList.toggle('active', b.dataset.betTab === tab));
+    this.el.classList.toggle('paddock-tab', tab === 'paddock');
+    if (tab === 'paddock') this.renderPaddock();
+  }
+
+  /**
+   * @param player シンプルレースで自分が操作する馬（その馬の DNF は買えない）。観戦モードは null
+   * @param ground 今日のコースの路面と馬場状態（パドックで効く適性を強調する）
+   */
+  show(matrix: OddsMatrix, player: RaceHorse | null, title: string, ground?: BetGround) {
     this.matrix = matrix;
     this.player = player;
+    if (ground) this.ground = ground;
+    document.getElementById('bet-ground')!.innerHTML =
+      `今日の馬場：<b>${this.ground.surface === 'dirt' ? 'ダート' : '芝'}・${goingInfo(this.ground.going).label}</b>　効く適性：${activeAptitudes(this.ground)
+        .map((k) => APT_KINDS.find((x) => x.id === k)!.label)
+        .join('・')}`;
+    this.setTab('odds');
     this.bets = [];
     this.selected = null;
     this.pending = false;
@@ -125,6 +173,43 @@ export class BettingScreen {
     this.renderMatrix();
     this.renderSelection();
     this.renderSlip();
+    if (this.tab === 'paddock') this.renderPaddock();
+  }
+
+  /**
+   * パドック：各馬の当日の体調（気配コメント）と馬場適性。今日の馬場で効く適性を強調し、
+   * 人気薄（6 番人気以下）で今日の適性が A 以上・体調が好調以上の馬には「穴」の印
+   */
+  private renderPaddock() {
+    const m = this.matrix;
+    if (!m) return;
+    const active = activeAptitudes(this.ground);
+    const rows = m.horses
+      .map((h) => {
+        const team = constructorOf(h.entry);
+        const badge = bracketColor(h.postNumber, m.n);
+        const apt = h.entry.horse.aptitude;
+        const today = rankOfScore(h.fit.score);
+        const dark = h.popularity >= 6 && (today === 'S' || today === 'A') && h.form >= 1;
+        const cells = APT_KINDS.map((k) => `<td class="apt ${active.includes(k.id) ? 'on' : ''}"><span class="apt-badge r${apt[k.id]}">${apt[k.id]}</span></td>`).join('');
+        return `<tr class="${h === this.player ? 'me' : ''}">
+          <th class="hz"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
+            <span class="sw" style="background:${hex(team.color)}"></span><b>${esc(h.entry.horse.name)}</b>${h === this.player ? '<span class="you">YOU</span>' : ''}
+            <small>${esc(team.name)}・${h.style.label}</small></th>
+          <td class="form">${formBadge(h)}</td>
+          <td class="cmt">${esc(h.formComment)}</td>
+          ${cells}
+          <td>${todayRankBadge(h)}</td>
+          <td class="odds">${h.odds.toFixed(1)}<small>${h.popularity}人気</small></td>
+          <td>${dark ? '<span class="dark-horse" title="人気薄だが今日の馬場が得意で体調も良い">穴</span>' : ''}</td>
+        </tr>`;
+      })
+      .join('');
+    const aptHead = APT_KINDS.map((k) => `<th class="${active.includes(k.id) ? 'on' : ''}">${k.label}</th>`).join('');
+    this.paddockEl.innerHTML = `<table><thead><tr><th class="hz">馬</th><th>体調</th><th class="cmt">パドック気配</th>${aptHead}<th>今日の<br>適性</th><th>単勝</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <div class="paddock-note">体調は毎レース変わり、最高速・加速・スタミナの効率にわずかに影響します（絶好調 ◎ 〜 不調 ×）。馬場適性は S（得意）〜 D（苦手）、色付きの列が今日の馬場で効く適性です。
+        オッズにも体調と適性を織り込んでいます。<span class="dark-horse">穴</span>＝人気薄でも今日の馬場が得意で体調の良い馬。</div>`;
   }
 
   private total(): number {
@@ -149,7 +234,7 @@ export class BettingScreen {
           .join('');
         return `<tr><th class="hz"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
           <span class="sw" style="background:${hex(team.color)}"></span><b>${esc(h.entry.horse.name)}</b>${you}
-          <small>${esc(team.name)}・${h.style.label}</small></th>${cells}</tr>`;
+          <small>${esc(team.name)}・${h.style.label} ${formBadge(h)}${todayRankBadge(h)}</small></th>${cells}</tr>`;
       })
       .join('');
     this.matrixEl.innerHTML = `<table><thead><tr><th class="hz">馬（枠・馬番・コンスト・脚質）</th>${head}<th class="dnf">DNF</th></tr></thead><tbody>${rows}</tbody></table>`;

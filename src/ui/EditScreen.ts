@@ -3,6 +3,7 @@ import { CONSTRUCTORS, ENTRIES } from '../data/roster';
 import { COURSES } from '../course/courses';
 import { CONTROL_MODES, loadControlMode, saveControlMode, type ControlMode } from '../data/controls';
 import { RUNNING_STYLES, type RunningStyle } from '../data/runningStyles';
+import { APT_KINDS, APT_RANKS, isAptRank, type AptRank } from '../data/aptitude';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -13,7 +14,7 @@ type Tab = 'general' | 'teams' | 'horses' | 'preview';
  * 設定（エディット）画面。タイトルから開く。
  *  - 全般：AI の強さ、蹄鉄の摩耗の倍率
  *  - コンストラクター：名前、ピットクルーの腕
- *  - 出走馬：馬名・騎手名・騎手の戦略値・脚質・能力値（スピード / スタミナ / パワー / 賢さ）
+ *  - 出走馬：馬名・騎手名・騎手の戦略値・脚質・能力値（スピード / スタミナ / パワー / 賢さ）・馬場適性（スピード芝 / 道悪 / ダート）
  *  - コース下見：コースを選んで下見モード（コースを自由に眺める）に入る
  * 「保存して反映」でブラウザに保存し、ページを読み込み直して出走表に反映する。
  * 画面に出す値は「今の出走表（起動時に保存済みの設定を反映したもの）」。
@@ -119,6 +120,9 @@ export class EditScreen {
         const st = { ...e.horse.stats, ...(ed.stats ?? {}) };
         const team = CONSTRUCTORS.find((c) => c.id === e.constructorId)!;
         const num = (cls: string, v: number) => `<input type="number" class="${cls}" min="1" max="10" value="${v}">`;
+        const apt = { ...e.horse.aptitude, ...(ed.aptitude ?? {}) };
+        const rankSel = (kind: string, cur: AptRank) =>
+          `<select class="apt apt-${kind}" data-apt="${kind}">${APT_RANKS.map((r) => `<option value="${r}" ${r === cur ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
         return `<tr data-entry="${e.id}">
           <td>${e.number}<span class="sw" style="background:${hex(team.color)}"></span></td>
           <td><input type="text" class="horse" maxlength="20" value="${esc(ed.horseName ?? e.horse.name)}"></td>
@@ -126,11 +130,13 @@ export class EditScreen {
           <td>${num('strategy', ed.strategy ?? e.jockey.strategy)}</td>
           <td><select class="style">${styleOpts(ed.style ?? e.horse.style)}</select></td>
           <td>${num('speed', st.speed)}</td><td>${num('stamina', st.stamina)}</td><td>${num('power', st.power)}</td><td>${num('intelligence', st.intelligence)}</td>
+          ${APT_KINDS.map((k) => `<td>${rankSel(k.id, apt[k.id])}</td>`).join('')}
         </tr>`;
       }).join('');
       this.body.innerHTML = `<table class="edit-table horses"><thead><tr><th>番</th><th>馬名</th><th>騎手名</th><th>戦略</th><th>脚質</th>
-        <th>スピード</th><th>スタミナ</th><th>パワー</th><th>賢さ</th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="edit-note">能力値は 1〜10。13〜16 番は 16 頭立ての時だけ出走します。</p>`;
+        <th>スピード</th><th>スタミナ</th><th>パワー</th><th>賢さ</th>${APT_KINDS.map((k) => `<th class="apt-h">${k.label}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+        <p class="edit-note">能力値は 1〜10。13〜16 番は 16 頭立ての時だけ出走します。<br>
+          馬場適性は S（得意）〜 D（苦手）、B が標準。スピード芝＝良馬場の芝での最高速・加速、道悪＝稍重〜不良での速さの維持・スタミナ、ダート＝ダートコースでの走り（川崎など）。</p>`;
     }
   }
 
@@ -165,6 +171,9 @@ export class EditScreen {
             power: n(tr.querySelector('.power')),
             intelligence: n(tr.querySelector('.intelligence')),
           },
+          aptitude: Object.fromEntries(
+            [...tr.querySelectorAll<HTMLSelectElement>('select[data-apt]')].filter((sel) => isAptRank(sel.value)).map((sel) => [sel.dataset.apt!, sel.value as AptRank]),
+          ),
         };
       });
     }

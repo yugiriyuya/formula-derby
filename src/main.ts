@@ -2,7 +2,8 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { COURSES, courseById } from './course/courses';
-import { loadSettings, saveSettings, type LapsOption } from './data/settings';
+import { loadSettings, saveSettings, type LapsOption, type PracticeRivals } from './data/settings';
+import { loadPracticeBest, practiceEntries, PRACTICE_RIVALS, sameEntries, savePracticeBest, type PracticeConfig } from './data/practice';
 import { runQualifying, type QualifyingResult } from './race/Qualifying';
 import { QualifyingScreen } from './ui/QualifyingScreen';
 import { SeriesScreen } from './ui/SeriesScreen';
@@ -25,6 +26,7 @@ import { buildLabels } from './scene/labels';
 import { createClouds, createLights, SKY_COLOR } from './scene/sky';
 import { CameraRig, FOLLOW_STYLE_LABEL, type CameraMode, type FollowStyle, type ViewId } from './camera/CameraRig';
 import { RUNNING_STYLES } from './data/runningStyles';
+import { formInfo, goingInfo, GOINGS, isGoing, randomGoing, rankOfScore, weatherOfGoing } from './data/aptitude';
 import { constructorOf, ENTRIES, fieldEntries, PLAYER_ENTRY_ID, teamsOf, type FieldSize } from './data/roster';
 import { buildScenery } from './scene/scenery';
 import { Race } from './race/Race';
@@ -86,11 +88,31 @@ if (params.has('mode')) {
   settings.laps = 5;
   settings.qualifying = params.get('qual') === '1';
   settings.weather = params.get('weather') === 'rain' ? 'rain' : 'sunny';
+  // 確認用：&going=furyo などで馬場状態を指定（指定がなければ天候どおり：晴れは良、雨は重）
+  const g = params.get('going');
+  settings.going = isGoing(g) ? g : settings.weather === 'rain' ? 'omo' : 'ryo';
 }
 /** 走るコース。コースを変えるとワールド全体を作り直すので、ページを読み込み直して切り替える */
 const COURSE = courseById(params.get('course') ?? settings.course);
 /** 出走表（頭数 12 / 16。?field=16 でも指定できる）。頭数を変える時も読み込み直す */
-const FIELD = fieldEntries(numParam('field') ?? settings.fieldSize);
+/**
+ * 読み込み直した後に自動で始めるモード（レースセットアップでコース・頭数を変えた時など）。
+ * practice（練習走行）なら sessionStorage の fd-practice（使う馬・ライバルの有無）でその出走表にする
+ */
+let bootAuto: string | null = null;
+let bootPractice: PracticeConfig | null = null;
+try {
+  bootAuto = sessionStorage.getItem('fd-autostart');
+  sessionStorage.removeItem('fd-autostart');
+  const pr = sessionStorage.getItem('fd-practice');
+  sessionStorage.removeItem('fd-practice');
+  if (bootAuto === 'practice' && pr) bootPractice = JSON.parse(pr) as PracticeConfig;
+} catch {
+  bootAuto = null;
+}
+const FIELD = bootPractice ? practiceEntries(bootPractice) : fieldEntries(numParam('field') ?? settings.fieldSize);
+/** 練習走行用の頭数（単独・少頭数など）で読み込んだ（ホームへ戻る時は通常の頭数で読み込み直す） */
+const practiceFieldLoaded = bootPractice !== null && !sameEntries(FIELD, fieldEntries(settings.fieldSize));
 
 // --- Renderer ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -261,7 +283,7 @@ document.getElementById('course-name')!.textContent = COURSE.name;
 const refreshCourseInfo = () => {
   document.getElementById('course-info')!.textContent =
     `全長 約${Math.round(track.length * mpb)}m（1ブロック=${mpb}m）・高低差 約${Math.round(maxH * mpb)}m（誇張表示）・${race.laps}周・` +
-    `${race.weather === 'rain' ? '雨（重馬場）' : '晴れ（良馬場）'}・${windName(race.wind.fromDeg)} ${race.wind.speed.toFixed(1)}m/s`;
+    `${race.weather === 'rain' ? '雨' : '晴れ'}（${goingInfo(race.going).label}馬場）・${windName(race.wind.fromDeg)} ${race.wind.speed.toFixed(1)}m/s`;
 };
 refreshCourseInfo();
 // コース確認用の「坂」の視点ボタンはコースごとの名前
@@ -586,6 +608,7 @@ const updateReplayCamera = (frames: ReplayHorseFrame[], dt: number) => {
 const restartRace = (offerBets = true) => {
   stopReplay(false);
   hideResults();
+  hidePracticePanel();
   // 前のレースの買い目は、途中でやめた場合も戻さない（賭け金は没収）
   currentBets = [];
   betReport = null;
@@ -618,9 +641,15 @@ const restartRace = (offerBets = true) => {
 /** レース前のベッティング画面（全頭 × 着順のオッズ表）。開いている間はスタートを止めておく */
 const bettingEnabled = params.get('bet') !== '0' && !params.has('ff');
 function openBetting() {
-  if (!bettingEnabled || (appMode !== 'race' && appMode !== 'spectate')) return;
+  // 練習走行はベッティングなし
+  if (!bettingEnabled || practice || (appMode !== 'race' && appMode !== 'spectate')) return;
   const w = race.weather === 'rain' ? '雨' : '晴れ';
-  bettingScreen.show(race.oddsMatrix, appMode === 'race' ? race.player : null, `${COURSE.shortName} ${race.laps}周 ${race.horses.length}頭 ${w}`);
+  bettingScreen.show(
+    race.oddsMatrix,
+    appMode === 'race' ? race.player : null,
+    `${COURSE.shortName} ${race.laps}周 ${race.horses.length}頭 ${w}・${goingInfo(race.going).label}`,
+    { surface: COURSE.surface === 'dirt' ? 'dirt' : 'turf', going: race.going },
+  );
   startOddsTrials();
 }
 
@@ -670,7 +699,7 @@ const runQualifyingFlow = (mode: 'race' | 'spectate', followStyle?: FollowStyle)
   document.body.classList.add('qualifying');
   qualifyingScreen.hide();
   setTimeout(() => {
-    const result = runQualifying(track, FIELD);
+    const result = runQualifying(track, FIELD, race.going);
     titleBusy.textContent = '';
     qualifyingFor = { mode, followStyle, result };
     applyQualifying(result);
@@ -683,9 +712,13 @@ const runQualifyingFlow = (mode: 'race' | 'spectate', followStyle?: FollowStyle)
  * コースの基本の風を少し揺らしたもの。「同じ条件で再レース」ではそのまま使う
  */
 const prepareConditions = (weather?: Weather, wind?: { fromDeg: number; speed: number }) => {
+  // 馬場状態を選んでいれば（単発レース・練習走行）それに合う天候。シリーズ戦など天候が決まっている時は天候から抽選
+  const fixedGoing = weather === undefined && settings.going !== 'auto' ? settings.going : null;
   const w: Weather =
-    weather ?? (settings.weather === 'random' ? (Math.random() < COURSE.rainChance ? 'rain' : 'sunny') : settings.weather);
+    weather ??
+    (fixedGoing ? weatherOfGoing(fixedGoing) : settings.weather === 'random' ? (Math.random() < COURSE.rainChance ? 'rain' : 'sunny') : settings.weather);
   race.setWeather(w);
+  race.setGoing(fixedGoing ?? randomGoing(w));
   const wd = wind ?? (params.has('mode') ? COURSE.wind : randomWind(COURSE.wind));
   race.setWind(wd.fromDeg, wd.speed);
   weatherView.set(w);
@@ -694,6 +727,8 @@ const prepareConditions = (weather?: Weather, wind?: { fromDeg: number; speed: n
 
 /** モードを選んでレースを始める（予選ありなら先に予選） */
 const startMode = (mode: 'race' | 'spectate', followStyle?: FollowStyle, qualifying = settings.qualifying, keepConditions = false) => {
+  practice = false;
+  race.practice = false;
   if (!keepConditions) prepareConditions();
   if (qualifying) {
     runQualifyingFlow(mode, followStyle);
@@ -760,7 +795,21 @@ const homeDemo = {
 };
 
 /** タイトル（モード選択）に戻る。背景ではデモレースを自動カメラで巡回する */
-const showTitle = () => {
+/**
+ * @param keepPracticeField 練習走行の頭数（単独など）で読み込んでいても、読み込み直さずにホームを出す
+ *   （練習走行の「コース・馬を変える」でセットアップを開く時）
+ */
+const showTitle = (keepPracticeField = false) => {
+  // 練習走行をやめる：周回数を設定に戻す。練習用の頭数で読み込んでいたら、通常の頭数で読み込み直す
+  const wasPractice = practice;
+  practice = false;
+  race.practice = false;
+  hidePracticePanel();
+  if (wasPractice) race.setLaps(settings.laps);
+  if (practiceFieldLoaded && !keepPracticeField) {
+    reloadWithCourse(COURSE.id, settings.fieldSize);
+    return;
+  }
   bettingScreen.hide();
   currentBets = [];
   betReport = null;
@@ -820,14 +869,93 @@ const togglePreview = (viaPit: boolean) => {
   else rig.startPreview(viaPit);
 };
 
+// --- 練習走行（1 周フリー走行） ---
+// 好きなコース・馬場状態・馬で 1 周だけ自分で騎乗する。ベッティング・所持金・シリーズのポイントには関係しない。
+// ライバルの有無（単独 / 少頭数 / フルゲート）で頭数が変わる時は、読み込み直してから始める
+let practice = false;
+let practicePanelShown = false;
+const practicePanel = document.getElementById('practice-panel')!;
+const practiceConfig = (): PracticeConfig => ({ horse: settings.player, rivals: settings.practiceRivals, fieldSize: settings.fieldSize });
+const fmtLap = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
+
+function startPracticeFromSetup() {
+  const cfg = practiceConfig();
+  if (pendingCourse !== COURSE.id || !sameEntries(practiceEntries(cfg), FIELD)) {
+    try {
+      sessionStorage.setItem('fd-autostart', 'practice');
+      sessionStorage.setItem('fd-practice', JSON.stringify(cfg));
+    } catch {
+      // 自動で始められなくても、ホームからもう一度選べばよい
+    }
+    reloadWithCourse(pendingCourse, settings.fieldSize);
+    return;
+  }
+  beginPractice();
+}
+
+function beginPractice() {
+  inSeries = false;
+  prepareConditions();
+  applyQualifying(null);
+  race.setLaps(1);
+  playerEntry = FIELD.find((e) => e.number === settings.player) ?? FIELD[0];
+  practice = true;
+  race.practice = true;
+  beginRace('race');
+  document.body.classList.remove('setup-open');
+}
+
+function hidePracticePanel() {
+  practicePanelShown = false;
+  practicePanel.classList.remove('show');
+  document.body.classList.remove('practice-done');
+  touchControls.setSuppressed(false);
+}
+
+/** 1 周を走り終えた（または落馬した）：タイム・自己ベストと、次の操作（リトライ / コース・馬を変える / ホームへ） */
+function showPracticePanel() {
+  const h = race.player;
+  if (!h) return;
+  practicePanelShown = true;
+  const best = loadPracticeBest(COURSE.id, h.entry.id);
+  const cond = `${COURSE.shortName}・${goingInfo(race.going).label}馬場・${h.entry.horse.name}（体調 ${formInfo(h.form).label}・今日の適性 ${rankOfScore(h.fit.score)}）`;
+  let body: string;
+  if (h.retired || h.finishTime === null) {
+    body = `<div class="pp-time dnf">落馬（DNF）</div>
+      <div class="pp-sub">スタミナ切れ・ラチへの接触に気をつけて、もう一度チャレンジ！</div>
+      <div class="pp-sub">${cond}</div>`;
+  } else {
+    const raw = h.finishTime;
+    const total = Math.round((raw + h.penaltySeconds) * 100) / 100;
+    const isBest = best === null || total < best;
+    if (isBest) savePracticeBest(COURSE.id, h.entry.id, total);
+    const rivals = race.horses.length > 1 ? `・${h.finishPosition}着 / ${race.horses.length}頭` : '';
+    body = `<div class="pp-time">${fmtLap(total)}${isBest ? '<span class="pp-best">自己ベスト更新！</span>' : ''}</div>
+      <div class="pp-sub">走破 ${fmtLap(raw)}${h.penaltySeconds > 0 ? ` ＋ ペナルティ ${h.penaltySeconds.toFixed(1)}s` : ''}・自己ベスト ${fmtLap(isBest ? total : best!)}${rivals}・ピット ${h.pitCount}回</div>
+      <div class="pp-sub">${cond}</div>`;
+  }
+  document.getElementById('pp-body')!.innerHTML = body;
+  practicePanel.classList.add('show');
+  document.body.classList.add('practice-done');
+  touchControls.setSuppressed(true);
+}
+onClick(document.getElementById('pp-retry')!, () => restartRace(false));
+onClick(document.getElementById('pp-change')!, () => {
+  showTitle(true);
+  openSetup('practice');
+});
+onClick(document.getElementById('pp-home')!, () => showTitle());
+
 // --- ホーム → レースセットアップ ---
 // ホームでモード（シンプルレース・観戦・シリーズ戦）を選ぶと、次の画面で条件（コース・周回数・頭数・天候・予選・操作馬）を選ぶ。
 // コースと頭数は「スタート」を押すまで読み込み直さない（違えば読み込み直してから自動でスタート）
-type SetupMode = 'race' | 'spectate' | 'series';
+type SetupMode = 'race' | 'spectate' | 'series' | 'practice';
 let setupMode: SetupMode = 'race';
 let seriesJoin: 'race' | 'spectate' = 'race';
 let pendingCourse = COURSE.id;
-let pendingField: FieldSize = FIELD.length as FieldSize;
+/** セットアップで選んでいる頭数（練習走行の頭数で読み込んでいる時は設定の頭数） */
+const currentFieldSize = (): FieldSize => (practiceFieldLoaded ? settings.fieldSize : (FIELD.length as FieldSize));
+let pendingField: FieldSize = currentFieldSize();
 const setupScreen = document.getElementById('setup-screen')!;
 const titleBusy = document.createElement('div');
 titleBusy.className = 'busy';
@@ -841,19 +969,38 @@ for (const c of COURSES) {
   b.innerHTML = `<b>${c.shortName}</b><small>${c.direction === 'right' ? '右回り' : '左回り'}・約${Math.round(new CourseTrack(c).length * c.metersPerBlock).toLocaleString()}m${tags}</small>`;
   courseOpts.appendChild(b);
 }
+// 馬場状態（自動 = 天候から抽選）。良・稍重を選ぶと晴れ、重・不良を選ぶと雨になる
+const goingOpts = document.getElementById('set-going')!;
+const GOING_NOTE: Record<string, string> = { auto: '天候から抽選', ryo: '乾いた高速馬場', yayaomo: '少し湿った芝', omo: '雨・道悪適性が効く', furyo: '最も渋った馬場' };
+for (const g of [{ id: 'auto', label: '自動' }, ...GOINGS]) {
+  const b = document.createElement('button');
+  b.dataset.going = g.id;
+  b.innerHTML = `<b>${g.label}</b><small>${GOING_NOTE[g.id]}</small>`;
+  goingOpts.appendChild(b);
+}
+// 練習走行のライバル
+const rivalOpts = document.getElementById('set-rivals')!;
+for (const r of PRACTICE_RIVALS) {
+  const b = document.createElement('button');
+  b.dataset.rivals = r.id;
+  b.innerHTML = `<b>${r.label}</b><small>${r.note}</small>`;
+  rivalOpts.appendChild(b);
+}
 // 操作馬（16 頭ぶん。12 頭立ての時は 13〜16 番は選べない）
 const playerOpts = document.getElementById('set-player')!;
 for (const e of ENTRIES) {
   const b = document.createElement('button');
   b.dataset.player = String(e.number);
-  b.innerHTML = `<b>${e.number}. ${e.horse.name}</b><small>${RUNNING_STYLES[e.horse.style].label}・速${e.horse.stats.speed} 久${e.horse.stats.stamina}</small>`;
-  b.title = `${constructorOf(e).name}・騎手 ${e.jockey.name}`;
+  const a = e.horse.aptitude;
+  b.innerHTML = `<b>${e.number}. ${e.horse.name}</b><small>${RUNNING_STYLES[e.horse.style].label}・速${e.horse.stats.speed} 久${e.horse.stats.stamina}</small><small class="apt-line">芝${a.turf} 道悪${a.wet} ダ${a.dirt}</small>`;
+  b.title = `${constructorOf(e).name}・騎手 ${e.jockey.name}・馬場適性 スピード芝 ${a.turf} / 道悪 ${a.wet} / ダート ${a.dirt}`;
   playerOpts.appendChild(b);
 }
 const SETUP_TEXT: Record<SetupMode, [string, string]> = {
   race: ['シンプルレース', '自分の馬に騎乗して 1 戦を走ります。条件を選んでスタート（ベッティング画面へ）'],
   spectate: ['観戦モード', '全頭 AI のレースを観戦。オッズ表で勝負してからスタート'],
   series: ['シリーズ戦', '全 10 コースを順に転戦するチャンピオンシップ（天候は各戦で抽選）'],
+  practice: ['練習走行', '好きなコース・馬場・馬で 1 周だけのフリー走行（ベッティング・賞金・シリーズへの影響なし）'],
 };
 const refreshTitleSettings = () => {
   const course = courseById(pendingCourse);
@@ -861,13 +1008,19 @@ const refreshTitleSettings = () => {
   document.querySelectorAll<HTMLButtonElement>('[data-laps]').forEach((b) => b.classList.toggle('active', Number(b.dataset.laps) === settings.laps));
   document.querySelectorAll<HTMLButtonElement>('[data-qual]').forEach((b) => b.classList.toggle('active', (b.dataset.qual === '1') === settings.qualifying));
   document.querySelectorAll<HTMLButtonElement>('[data-weather]').forEach((b) => b.classList.toggle('active', b.dataset.weather === settings.weather));
+  document.querySelectorAll<HTMLButtonElement>('[data-going]').forEach((b) => b.classList.toggle('active', b.dataset.going === settings.going));
+  document.querySelectorAll<HTMLButtonElement>('[data-rivals]').forEach((b) => b.classList.toggle('active', b.dataset.rivals === settings.practiceRivals));
   document.querySelectorAll<HTMLButtonElement>('[data-field]').forEach((b) => b.classList.toggle('active', Number(b.dataset.field) === pendingField));
   document.querySelectorAll<HTMLButtonElement>('[data-series-mode]').forEach((b) => b.classList.toggle('active', b.dataset.seriesMode === seriesJoin));
-  if (settings.player > pendingField) settings.player = 1;
+  // 練習走行はどの馬でも選べる（頭数に関係なく、その馬を入れた出走表で走る）
+  // 頭数より大きい番号は表示だけ 1 番にする（設定は書き換えない：練習走行で選んだ 13〜16 番が消えないように。
+  // 頭数に入っていない馬はレース開始時に先頭の馬になる）
+  const maxPlayer = setupMode === 'practice' ? ENTRIES.length : pendingField;
+  const shownPlayer = settings.player > maxPlayer ? 1 : settings.player;
   document.querySelectorAll<HTMLButtonElement>('[data-player]').forEach((b) => {
     const n = Number(b.dataset.player);
-    b.classList.toggle('active', n === settings.player);
-    b.disabled = n > pendingField;
+    b.classList.toggle('active', n === shownPlayer);
+    b.disabled = n > maxPlayer;
   });
   document.getElementById('set-course-desc')!.textContent =
     `${course.description}　風：${windName(course.wind.fromDeg)} 約${course.wind.speed}m/s・雨の確率 ${Math.round(course.rainChance * 100)}%`;
@@ -876,9 +1029,9 @@ const refreshTitleSettings = () => {
   document.getElementById('setup-title')!.textContent = title;
   document.getElementById('setup-desc')!.textContent = desc;
   setupScreen.dataset.mode = setupMode;
-  setupScreen.classList.toggle('with-player', setupMode === 'race' || (setupMode === 'series' && seriesJoin === 'race'));
+  setupScreen.classList.toggle('with-player', setupMode === 'race' || setupMode === 'practice' || (setupMode === 'series' && seriesJoin === 'race'));
   document.getElementById('setup-start')!.textContent =
-    setupMode === 'series' ? '新しく始める ▶' : settings.qualifying ? '予選へ ▶' : 'ベッティングへ ▶';
+    setupMode === 'practice' ? '練習走行スタート ▶' : setupMode === 'series' ? '新しく始める ▶' : settings.qualifying ? '予選へ ▶' : 'ベッティングへ ▶';
   // ホームの表示（前回の条件・操作馬）
   const weatherText = settings.weather === 'random' ? '天候ランダム' : settings.weather === 'rain' ? '雨' : '晴れ';
   document.getElementById('title-sub')!.textContent =
@@ -887,12 +1040,16 @@ const refreshTitleSettings = () => {
 const openSetup = (mode: SetupMode) => {
   setupMode = mode;
   pendingCourse = COURSE.id;
-  pendingField = FIELD.length as FieldSize;
+  pendingField = currentFieldSize();
   refreshSeriesButtons();
   refreshTitleSettings();
   document.body.classList.add('setup-open');
 };
-const closeSetup = () => document.body.classList.remove('setup-open');
+const closeSetup = () => {
+  document.body.classList.remove('setup-open');
+  // 練習走行の頭数（単独など）で読み込んでいたら、ホームは通常の頭数で読み込み直す
+  if (practiceFieldLoaded) reloadWithCourse(COURSE.id, settings.fieldSize);
+};
 document.querySelectorAll<HTMLButtonElement>('[data-course]').forEach((b) =>
   onClick(b, () => {
     pendingCourse = b.dataset.course!;
@@ -918,9 +1075,28 @@ document.querySelectorAll<HTMLButtonElement>('[data-series-mode]').forEach((b) =
     refreshTitleSettings();
   }),
 );
+document.querySelectorAll<HTMLButtonElement>('[data-going]').forEach((b) =>
+  onClick(b, () => {
+    const g = b.dataset.going!;
+    settings.going = isGoing(g) ? g : 'auto';
+    // 馬場状態を選んだら、天候もそれに合わせる（良・稍重 = 晴れ、重・不良 = 雨）
+    if (settings.going !== 'auto') settings.weather = weatherOfGoing(settings.going);
+    saveSettings(settings);
+    refreshTitleSettings();
+  }),
+);
+document.querySelectorAll<HTMLButtonElement>('[data-rivals]').forEach((b) =>
+  onClick(b, () => {
+    settings.practiceRivals = b.dataset.rivals as PracticeRivals;
+    saveSettings(settings);
+    refreshTitleSettings();
+  }),
+);
 document.querySelectorAll<HTMLButtonElement>('[data-weather]').forEach((b) =>
   onClick(b, () => {
     settings.weather = b.dataset.weather as typeof settings.weather;
+    // 天候を選び直したら、馬場状態は天候から抽選（自動）に戻す
+    settings.going = 'auto';
     saveSettings(settings);
     refreshTitleSettings();
   }),
@@ -941,6 +1117,10 @@ document.querySelectorAll<HTMLButtonElement>('[data-qual]').forEach((b) =>
 );
 /** セットアップの「スタート」：コース・頭数が今と違えば読み込み直して、読み込み後に自動でスタート */
 const startFromSetup = () => {
+  if (setupMode === 'practice') {
+    startPracticeFromSetup();
+    return;
+  }
   if (setupMode === 'series') {
     settings.fieldSize = pendingField;
     saveSettings(settings);
@@ -977,7 +1157,7 @@ qualifyingScreen.onStart = () => {
 qualifyingScreen.onRedo = () => {
   if (qualifyingFor) runQualifyingFlow(qualifyingFor.mode, qualifyingFor.followStyle);
 };
-qualifyingScreen.onTitle = showTitle;
+qualifyingScreen.onTitle = () => showTitle();
 
 // --- シリーズ戦 ---
 const seriesResumeBtn = document.getElementById('btn-series-resume') as HTMLButtonElement;
@@ -1076,7 +1256,8 @@ onClick(document.getElementById('title-refinance')!, () => {
 onClick(document.getElementById('btn-race')!, () => openSetup('race'));
 onClick(document.getElementById('btn-spectate')!, () => openSetup('spectate'));
 onClick(document.getElementById('btn-series')!, () => openSetup('series'));
-document.querySelectorAll<HTMLButtonElement>('.to-title').forEach((b) => onClick(b, showTitle));
+document.querySelectorAll<HTMLButtonElement>('.to-title').forEach((b) => onClick(b, () => showTitle()));
+onClick(document.getElementById('btn-practice')!, () => openSetup('practice'));
 
 // シンプルレース（コース確認用の視点切替）
 document.querySelectorAll<HTMLButtonElement>('button[data-view]').forEach((b) => {
@@ -1100,7 +1281,7 @@ standings.onSelect = (h) => {
 // リザルト・リプレイ
 resultScreen.onReplay = startReplay;
 resultScreen.onRetry = restartRace;
-resultScreen.onTitle = showTitle;
+resultScreen.onTitle = () => showTitle();
 onClick(replayPlayBtn, () => {
   // 最後まで再生していたら最初から
   if (replay.t >= race.replay.duration) {
@@ -1252,7 +1433,8 @@ if (initialMode === 'race' || initialMode === 'spectate') {
   showTitle();
   startCoursePreview();
 } else {
-  showTitle();
+  // 練習走行の頭数で読み込んだ直後はホームへ戻さない（このあと練習走行を始める）
+  showTitle(practiceFieldLoaded);
   // 確認用：?edit=1 で設定（エディット）画面を開く（&tab=horses / teams でそのタブ）
   if (params.get('edit')) {
     editScreen.show(edits);
@@ -1271,15 +1453,11 @@ if (initialMode === 'race' || initialMode === 'spectate') {
     startSeriesRace();
   }
   // レースセットアップでコース・頭数を変えて読み込み直した直後なら、そのモードでスタート
-  let auto: string | null = null;
-  try {
-    auto = sessionStorage.getItem('fd-autostart');
-    sessionStorage.removeItem('fd-autostart');
-  } catch {
-    auto = null;
-  }
+  const auto = bootAuto;
   if (!go && (auto === 'race' || auto === 'spectate')) startMode(auto);
   if (!go && auto === 'preview') startCoursePreview();
+  // 練習走行の出走表で読み込み直した直後なら、そのまま練習走行を始める
+  if (!go && auto === 'practice' && bootPractice) beginPractice();
   // 確認用：?demo=秒 でホーム背景のデモレースをその秒数だけ早送りする（自動カメラ巡回の確認用）
   const demoFf = numParam('demo');
   if (demoFf) {
@@ -1380,7 +1558,8 @@ renderer.setAnimationLoop((time) => {
   }
 
   // シンプルレースで落馬したら、倒れる様子を少し見せてから観戦カメラへ
-  if (appMode === 'race' && race.player?.retired && race.time - race.player.retireTime > 2.5) watchAfterRetire();
+  // （練習走行では観戦に切り替えず、練習の結果を出す）
+  if (appMode === 'race' && !practice && race.player?.retired && race.time - race.player.retireTime > 2.5) watchAfterRetire();
 
   if (racing) {
     // --- 効果音 ---
@@ -1401,8 +1580,11 @@ renderer.setAnimationLoop((time) => {
     if (race.phase === 'finished') {
       settleIfFinished();
       finishedAt ??= race.clock;
-      if (!resultShown && race.clock - finishedAt > 2.5) showResults();
+      if (!resultShown && !practice && race.clock - finishedAt > 2.5) showResults();
     }
+    // 練習走行：自分の馬が 1 周を走り終えたら（落馬したら少し後に）すぐ次の操作を選べるようにする
+    const me = race.player;
+    if (practice && !practicePanelShown && me && (me.finished || (me.retired && race.time - me.retireTime > 2))) showPracticePanel();
   }
 
   for (const [h, model] of horseModels) model.sync(h, track, world.topAt, dt);

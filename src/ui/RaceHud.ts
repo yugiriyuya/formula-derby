@@ -1,3 +1,4 @@
+import { formInfo, goingInfo, rankOfScore } from '../data/aptitude';
 import { HORSESHOES } from '../data/horseshoes';
 import { constructorOf } from '../data/roster';
 import { bracketColor } from '../data/brackets';
@@ -78,7 +79,7 @@ export class RaceHud {
     // --- 天候と風（矢印は馬の進行方向から見た風の向き：↑ = 追い風、↓ = 向かい風） ---
     const rain = race.weather === 'rain';
     const dirt = race.track.def.surface === 'dirt';
-    e.weather.textContent = `${rain ? '雨' : race.track.def.night ? '夜' : '晴れ'}・${dirt ? 'ダート' : '芝'}${rain ? '重' : '良'}`;
+    e.weather.textContent = `${rain ? '雨' : race.track.def.night ? '夜' : '晴れ'}・${dirt ? 'ダート' : '芝'}${goingInfo(race.going).label}`;
     e.weather.classList.toggle('rain', rain);
     const dir = race.track.frameAt(h.s).dir;
     const along = race.wind.x * dir.x + race.wind.z * dir.z;
@@ -102,7 +103,9 @@ export class RaceHud {
     const roughLoss = h.inPit || h.retired ? 0 : baseTop * h.groundWear * RACE_CONFIG.roughPenalty[h.shoe] * 3.6;
     e.rough.textContent = roughLoss >= 0.5 ? `荒れ馬場 −${roughLoss.toFixed(1)}km/h` : '';
     e.name.textContent = h.entry.horse.name;
-    e.team.textContent = `${team.name}（${team.nameEn}）・${h.entry.jockey.name} ・ ${h.style.label} ・ 単勝 ${h.odds.toFixed(1)}倍（${h.popularity}人気）`;
+    // 体調（パドック）と今日の馬場への適性。単勝オッズは付いている時だけ（練習走行では付かない）
+    const odds = h.odds > 0 ? ` ・ 単勝 ${h.odds.toFixed(1)}倍（${h.popularity}人気）` : '';
+    e.team.textContent = `${team.name}（${team.nameEn}）・${h.entry.jockey.name} ・ ${h.style.label} ・ ${formInfo(h.form).label}・適性${rankOfScore(h.fit.score)}${odds}`;
     e.swatch.style.background = `#${team.color.toString(16).padStart(6, '0')}`;
 
     const pos = h.finishPosition ?? race.positionOf(h);

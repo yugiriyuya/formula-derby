@@ -74,6 +74,9 @@ export function horseRating(h: RaceHorse, p: CourseProfile, laps: number): numbe
   // 直線が短い・小回りのコースでは先行勢が粘り、直線が長いコースでは差し・追込が届く
   if (h.style.front) r += 0.7 * (1 - straight);
   r += (h.abilityFactor - 1) * 14;
+  // 馬場適性（今日の路面・馬場状態）と当日の体調（パドック）。最高速の倍率は AI の強さと同じ効き方、
+  // 加速・スタミナ消費の倍率は小さめに（長いレースほどスタミナの差が効く）
+  r += (h.fit.speed - 1) * 14 + (h.fit.accel - 1) * 2 + (1 - h.fit.drain) * (1 + 0.2 * Math.max(0, laps / 5 - 1));
   r -= (h.postNumber - 1) * 0.005; // 内枠がほんの少しだけ有利
   return r;
 }

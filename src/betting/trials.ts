@@ -33,7 +33,8 @@ export class OddsTrials {
     const laps = Math.min(main.laps, TRIAL_CONFIG.laps);
     // 試走用のレース（画面・リプレイ・芝の荒れとは無関係。オッズも作らない）
     const trial = new Race(main.track, laps, m.horses.map((h) => h.entry), null, { trial: true });
-    trial.setWeather(main.weather);
+    // 本番と同じ天候・馬場状態・各馬の体調（パドック気配）で走らせる
+    trial.copyConditionsFrom(main);
     trial.setWind(main.wind.fromDeg, main.wind.speed);
     trial.aiAbility = main.aiAbility;
     trial.shoeWearMultiplier = main.shoeWearMultiplier;

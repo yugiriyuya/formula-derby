@@ -8,6 +8,7 @@
  */
 import type { HorseshoeType } from './horseshoes';
 import type { RunningStyle } from './runningStyles';
+import type { AptRank, Aptitude } from './aptitude';
 
 export interface HorseStats {
   /** スピード：最高速度 */
@@ -27,6 +28,8 @@ export interface HorseData {
   stats: HorseStats;
   /** 脚質（逃げ・先行・差し・追込） */
   style: RunningStyle;
+  /** 馬場適性（スピード芝 / 道悪 / ダート。S〜D） */
+  aptitude: Aptitude;
 }
 
 export interface JockeyData {
@@ -75,13 +78,39 @@ export const CONSTRUCTORS: ConstructorData[] = [
 
 const COAT = { bay: 0x7a4a2a, darkBay: 0x4a2c1a, chestnut: 0xa65a28, black: 0x2a2420 };
 
+/** 馬場適性の書き方：'SBC' = スピード芝 S・道悪 B・ダート C */
+const apt = (s: string): Aptitude => ({ turf: s[0] as AptRank, wet: s[1] as AptRank, dirt: s[2] as AptRank });
+
 const entry = (
   number: number,
   constructorId: string,
   jockey: JockeyData,
-  horse: HorseData,
+  horse: Omit<HorseData, 'aptitude'>,
   startShoe: HorseshoeType = 'SOFT',
-): EntryData => ({ id: `e${number}`, number, constructorId, jockey, horse, startShoe });
+): EntryData => ({ id: `e${number}`, number, constructorId, jockey, horse: { ...horse, aptitude: apt(APTITUDES[number - 1]) }, startShoe });
+
+/**
+ * 馬場適性（初期値。番号順に スピード芝・道悪・ダート）。それぞれの馬のイメージで個性を付けている：
+ * 切れ味の芝馬（S・C・C/D）、道悪巧者（B・S・B）、ダート王者（B・B・S）、万能型（A・A・A 寄り）など
+ */
+const APTITUDES = [
+  'SBC', // 1 ドゥラメンテ：良馬場の芝で真価
+  'AAC', // 2 ジェンティルドンナ：馬場を問わない女王
+  'ASC', // 3 リスグラシュー：渋った馬場も苦にしない
+  'ABB', // 4 エフフォーリア：芝・ダートこなす万能型
+  'SBC', // 5 イクイノックス：高速馬場の申し子
+  'SCD', // 6 アーモンドアイ：パンパンの良馬場専用
+  'BAC', // 7 ハーツクライ：渋っても伸びる
+  'BSB', // 8 ステイゴールド：道悪巧者
+  'ACB', // 9 ダノンプレミアム：良馬場の先行力
+  'BAA', // 10 ダノンデサイル：パワー型、ダートも
+  'ABS', // 11 ドバイミレニアム：砂の王者
+  'BBS', // 12 サンダースノー：ドバイのダート巧者
+  'ACC', // 13 コントレイル：きれいな芝向き
+  'BSB', // 14 キズナ：重馬場で一変
+  'ABA', // 15 ソダシ：芝もダートも
+  'SCC', // 16 ディープインパクト：飛ぶような良馬場の末脚
+];
 
 // 初期データ（設定画面の「初期値に戻す」でこの値に戻る）
 export const ENTRIES: EntryData[] = [

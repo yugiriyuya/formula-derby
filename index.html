@@ -226,8 +226,14 @@
         <div class="result-head"><b>BETTING</b><span>ブックメーカー オッズ表（着順 × 全頭）</span><span id="bet-title" class="bet-title"></span>
           <span class="bet-bank">所持金 <b class="bank-balance">¥0</b></span></div>
         <div id="bet-status"></div>
+        <div class="bet-tabs">
+          <button data-bet-tab="odds" class="active">オッズ表</button>
+          <button data-bet-tab="paddock">パドック（当日の体調・馬場適性）</button>
+          <span id="bet-ground" class="bet-ground"></span>
+        </div>
         <div class="bet-body">
           <div id="bet-matrix"></div>
+          <div id="bet-paddock"></div>
           <div class="bet-side">
             <div id="bet-selection"></div>
             <div id="bet-slip"></div>
@@ -315,6 +321,25 @@
           <small>全 10 戦を転戦するチャンピオンシップ<span id="series-card-note"></span></small>
           <span class="go">シリーズ設定へ ▶</span>
         </button>
+        <button id="btn-practice" class="mode-card practice">
+          <span class="num">04</span>
+          <b>練習走行</b>
+          <small>1周だけのフリー走行。ライン取り・ピットイン・画面ボタンを気軽に</small>
+          <span class="go">練習の設定へ ▶</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 練習走行：1 周を走り終えた（または落馬した）ら出す -->
+    <div id="practice-panel">
+      <div class="pp-box">
+        <div class="pp-head"><b>PRACTICE</b><span>練習走行（1周フリー走行）</span></div>
+        <div id="pp-body"></div>
+        <div class="pp-buttons">
+          <button id="pp-retry">もう一度走る（リトライ）</button>
+          <button id="pp-change">コース・馬を変える</button>
+          <button id="pp-home">ホームへ戻る</button>
+        </div>
       </div>
     </div>
 
@@ -339,7 +364,7 @@
             <div class="opts" id="set-course"></div>
           </div>
           <div class="set-desc course-row" id="set-course-desc"></div>
-          <div class="set-row">
+          <div class="set-row laps-row">
             <span class="k">周回数</span>
             <div class="opts">
               <button data-laps="5"><b>5周</b><small>スプリント</small></button>
@@ -347,7 +372,7 @@
               <button data-laps="20"><b>20周</b><small>本格戦（1〜2ストップ作戦）</small></button>
             </div>
           </div>
-          <div class="set-row">
+          <div class="set-row field-row">
             <span class="k">頭数</span>
             <div class="opts">
               <button data-field="12"><b>12頭</b><small>6チーム × 2頭（標準）</small></button>
@@ -362,7 +387,15 @@
               <button data-weather="random"><b>ランダム</b><small>コースの降りやすさで抽選</small></button>
             </div>
           </div>
-          <div class="set-row">
+          <div class="set-row going-row">
+            <span class="k">馬場状態</span>
+            <div class="opts" id="set-going"></div>
+          </div>
+          <div class="set-row rivals-row">
+            <span class="k">ライバル</span>
+            <div class="opts" id="set-rivals"></div>
+          </div>
+          <div class="set-row qual-row">
             <span class="k">予選</span>
             <div class="opts">
               <button data-qual="1"><b>予選あり</b><small>1周タイムアタックで枠順・ピット決定</small></button>

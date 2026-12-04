@@ -1,5 +1,6 @@
 import type { CourseTrack } from '../course/CourseTrack';
 import { bestShoe, type TrackCondition } from '../data/horseshoes';
+import { rollForm, trackFit, weatherOfGoing, type Going } from '../data/aptitude';
 import { teammateIndex, teamsOf, type ConstructorData, type EntryData } from '../data/roster';
 import { AIController, type AIContext } from './AIController';
 import type { TurfWear } from './TurfWear';
@@ -126,6 +127,13 @@ export class Race {
   condition: TrackCondition = 'good';
   /** 天候（雨なら芝が湿って condition = heavy） */
   weather: Weather = 'sunny';
+  /** 馬場状態（良 / 稍重 / 重 / 不良）。馬場適性の効き方を決める（蹄鉄のグリップは天候の condition のまま） */
+  going: Going = 'ryo';
+  /**
+   * 体調（パドック気配）を restart のたびに抽選し直すか。false の間は今の体調のまま
+   * （オッズ用の試走・予選は本番の体調をそのまま使う／体調の影響なし）
+   */
+  rollForms: boolean;
   /** 風（fromDeg = 吹いてくる方角, speed = m/s, x / z = 風が吹いていく向きの速度ベクトル） */
   wind = { fromDeg: 0, speed: 0, x: 0, z: 0 };
   /** プレイヤーが操作する馬。観戦モードでは null（全頭 AI） */
@@ -185,6 +193,8 @@ export class Race {
   oddsMatrix!: OddsMatrix;
   /** 予選のタイムアタック用：AI はピットに入らない */
   noPitStops = false;
+  /** 練習走行（1 周フリー走行）：オッズ・人気は付けない */
+  practice = false;
 
   constructor(
     readonly track: CourseTrack,
@@ -195,6 +205,7 @@ export class Race {
     readonly options: { trial?: boolean } = {},
   ) {
     this.format = raceFormat(laps);
+    this.rollForms = !options.trial;
     this.safety = new SafetyHorse(track);
     // ピットボックスは出走しているチームの数だけ（並びは CONSTRUCTORS の順）
     this.teams = teamsOf(entries);
@@ -241,8 +252,35 @@ export class Race {
   /** 天候を変える（次の restart から有効）。雨は重馬場：RAIN 以外の蹄鉄はグリップが落ちる */
   setWeather(weather: Weather) {
     this.weather = weather;
+    // 馬場状態が天候と合わなければ、天候に合わせる（晴れ → 良、雨 → 重）
+    if (weatherOfGoing(this.going) !== weather) this.going = weather === 'rain' ? 'omo' : 'ryo';
     const dirt = this.track.def.surface === 'dirt';
     this.condition = dirt ? (weather === 'rain' ? 'dirtHeavy' : 'dirt') : weather === 'rain' ? 'heavy' : 'good';
+  }
+
+  /** 馬場状態を変える（次の restart から有効）。天候も馬場状態に合わせる（重・不良は雨） */
+  setGoing(going: Going) {
+    this.going = going;
+    const w = weatherOfGoing(going);
+    if (w !== this.weather) this.setWeather(w);
+  }
+
+  /** 今日の馬場（コースの路面・馬場状態）と体調から、各馬の倍率を決め直す */
+  private applyFits() {
+    const surface = this.track.def.surface === 'dirt' ? 'dirt' : 'turf';
+    for (const h of this.horses) h.fit = trackFit(h.entry.horse.aptitude, surface, this.going, h.form);
+  }
+
+  /** 別のレース（本番）の馬場状態・各馬の体調をそのまま使う（オッズ用の試走で、本番と同じ条件にする） */
+  copyConditionsFrom(other: Race) {
+    this.setWeather(other.weather);
+    this.going = other.going;
+    for (const h of this.horses) {
+      const o = other.horses.find((x) => x.entry.id === h.entry.id);
+      h.form = o ? o.form : 0;
+      h.formComment = o ? o.formComment : '';
+    }
+    this.applyFits();
   }
 
   /** 風を変える。fromDeg = 風が吹いてくる方角（0 = 北 = -z, 90 = 東 = +x） */
@@ -329,7 +367,14 @@ export class Race {
       h.staminaScale = this.format.stamina * this.lapLengthStaminaFactor();
       // 設定の「AI の強さ」：自分の馬以外（観戦モードでは全頭）
       h.abilityFactor = h === this.player ? 1 : this.aiAbility;
+      // 当日の体調（パドック気配）はレースごとに変わる
+      if (this.rollForms) {
+        const f = rollForm(Math.random);
+        h.form = f.level;
+        h.formComment = f.comment;
+      }
     }
+    this.applyFits();
     order.forEach((h, i) => {
       const slot = this.gate[i];
       h.reset(slot.frontS - GATE_STALL_LENGTH / 2, slot.lateral);
@@ -587,6 +632,7 @@ export class Race {
     if (this.options.trial) return;
     // ブックメーカーのオッズ表（全頭 × 着順 ＋ DNF）。単勝オッズと人気はその 1 着の列
     this.useOdds(computeOddsMatrix(this));
+    if (this.practice) for (const h of this.horses) h.odds = h.popularity = 0;
   }
 
   /** オッズ表を差し替える（事前シミュレーションの結果を混ぜた時など）。単勝オッズと人気も付け直す */

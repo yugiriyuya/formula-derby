@@ -1,3 +1,4 @@
+import type { Going } from '../data/aptitude';
 import type { CourseTrack } from '../course/CourseTrack';
 import { teamsOf, type EntryData } from '../data/roster';
 import { Race } from './Race';
@@ -39,9 +40,11 @@ const MAX_SECONDS = 600;
  *
  * ピットボックス：コンストラクターの最速タイム順に、ピット出口に近いボックス（1 番ピット）から割り当てる。
  */
-export function runQualifying(track: CourseTrack, entries: readonly EntryData[]): QualifyingResult {
+export function runQualifying(track: CourseTrack, entries: readonly EntryData[], going: Going = 'ryo'): QualifyingResult {
   const rows: QualifyingRow[] = entries.map((entry) => {
-    const race = new Race(track, 2, [entry], null);
+    // 試走扱い（オッズ・リプレイは作らない。体調の影響はなし、馬場状態と適性は本番と同じ）
+    const race = new Race(track, 2, [entry], null, { trial: true });
+    race.setGoing(going);
     race.noPitStops = true;
     race.restart();
     const h = race.horses[0];
