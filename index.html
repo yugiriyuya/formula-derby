@@ -142,6 +142,7 @@
         <span class="k">ピット</span><b id="h-pit" class="pit">OFF</b><small>次 <b id="h-next">HARD</b> ・ 回数 <b id="h-pitcount">0</b></small>
       </div>
       <div class="row laps" id="h-laps">LAST --:--.-- ・ BEST --:--.--</div>
+      <div class="row pb" id="h-pb" hidden></div>
     </div>
 
     <!-- F1 式スタートシグナル（5 つの赤ランプ） -->
@@ -229,11 +230,13 @@
         <div class="bet-tabs">
           <button data-bet-tab="odds" class="active">オッズ表</button>
           <button data-bet-tab="paddock">パドック（当日の体調・馬場適性）</button>
+          <button data-bet-tab="forecast">予想印（競馬新聞）</button>
           <span id="bet-ground" class="bet-ground"></span>
         </div>
         <div class="bet-body">
           <div id="bet-matrix"></div>
           <div id="bet-paddock"></div>
+          <div id="bet-forecast"></div>
           <div class="bet-side">
             <div id="bet-selection"></div>
             <div id="bet-slip"></div>

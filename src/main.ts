@@ -3,7 +3,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { COURSES, courseById } from './course/courses';
 import { loadSettings, saveSettings, type LapsOption, type PracticeRivals } from './data/settings';
-import { loadPracticeBest, practiceEntries, PRACTICE_RIVALS, sameEntries, savePracticeBest, type PracticeConfig } from './data/practice';
+import {
+  formatDelta,
+  loadCourseBest,
+  loadCourseBests,
+  loadPracticeBest,
+  practiceEntries,
+  PRACTICE_RIVALS,
+  PRACTICE_SPLITS,
+  sameEntries,
+  saveCourseBest,
+  savePracticeBest,
+  type PracticeConfig,
+  type PracticeRecord,
+} from './data/practice';
 import { runQualifying, type QualifyingResult } from './race/Qualifying';
 import { QualifyingScreen } from './ui/QualifyingScreen';
 import { SeriesScreen } from './ui/SeriesScreen';
@@ -157,8 +170,11 @@ scene.add(buildFences(track, world.topAt));
 scene.add(buildDistanceMarkers(track, world.topAt));
 const structures = buildStructures(track, world.topAt, WORLD_BOUNDS, teamsOf(FIELD));
 scene.add(structures.group);
-// コースごとの景観（池・山並み・建物・港・城壁・スタジアム・照明塔など）
-if (COURSE.scenery) scene.add(buildScenery(track, world.topAt, WORLD_BOUNDS, COURSE.scenery));
+// コースごとの景観。今はコア施設（ナイターの照明塔）だけを置き、池・山並み・建物・港・城壁・
+// 外周スタンド・目印の建物は撤去してクリーンなベース状態にしている（今後コースごとに作り込む）
+const CORE_SCENERY_KINDS: readonly string[] = ['lights'];
+const coreScenery = (COURSE.scenery ?? []).filter((item) => CORE_SCENERY_KINDS.includes(item.kind));
+if (coreScenery.length > 0) scene.add(buildScenery(track, world.topAt, WORLD_BOUNDS, coreScenery));
 const labels = buildLabels(track);
 scene.add(labels);
 
@@ -876,6 +892,7 @@ let practice = false;
 let practicePanelShown = false;
 const practicePanel = document.getElementById('practice-panel')!;
 const practiceConfig = (): PracticeConfig => ({ horse: settings.player, rivals: settings.practiceRivals, fieldSize: settings.fieldSize });
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmtLap = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
 
 function startPracticeFromSetup() {
@@ -893,8 +910,49 @@ function startPracticeFromSetup() {
   beginPractice();
 }
 
+// コース別の自己ベスト（タイムアタック）：走行中は 1 周を 10 等分した地点ごとに自己ベストの通過タイムと比べる
+let practiceRecord: PracticeRecord | null = null;
+let practiceSplits: number[] = [];
+const pbEl = document.getElementById('h-pb')!;
+
+const deltaClass = (d: number) => (d <= -0.005 ? 'faster' : d >= 0.005 ? 'slower' : 'even');
+
+/** 練習走行のタイムアタック表示（HUD）：自己ベストと、直近の通過地点での差 */
+function updatePracticeTimer() {
+  const me = race.player;
+  if (!practice || !me) {
+    pbEl.hidden = true;
+    return;
+  }
+  pbEl.hidden = false;
+  // リトライ（スタート位置に戻った）で区間タイムを消す
+  if (me.distance <= 0.01 || race.phase !== 'running') {
+    if (me.distance <= 0.01) practiceSplits = [];
+  } else if (!me.finished && !me.retired) {
+    const step = track.length / PRACTICE_SPLITS;
+    while (practiceSplits.length < PRACTICE_SPLITS - 1 && me.distance >= step * (practiceSplits.length + 1)) practiceSplits.push(Math.round(race.time * 100) / 100);
+  }
+  const rec = practiceRecord;
+  if (!rec) {
+    pbEl.innerHTML = `<span class="k">自己ベスト</span><b>記録なし</b><small>このコース初挑戦！</small>`;
+    return;
+  }
+  let delta = '';
+  const k = practiceSplits.length;
+  if (me.finished && me.finishTime !== null) {
+    const d = me.finishTime + me.penaltySeconds - rec.time;
+    delta = `<b class="pb-delta ${deltaClass(d)}">${formatDelta(d)}</b><small>ゴール</small>`;
+  } else if (k > 0 && rec.splits.length >= k) {
+    const d = practiceSplits[k - 1] - rec.splits[k - 1];
+    delta = `<b class="pb-delta ${deltaClass(d)}">${formatDelta(d)}</b><small>${k}/${PRACTICE_SPLITS} 地点</small>`;
+  }
+  pbEl.innerHTML = `<span class="k">自己ベスト</span><b>${fmtLap(rec.time)}</b>${delta}`;
+}
+
 function beginPractice() {
   inSeries = false;
+  practiceRecord = loadCourseBest(COURSE.id);
+  practiceSplits = [];
   prepareConditions();
   applyQualifying(null);
   race.setLaps(1);
@@ -918,20 +976,36 @@ function showPracticePanel() {
   if (!h) return;
   practicePanelShown = true;
   const best = loadPracticeBest(COURSE.id, h.entry.id);
+  const courseBest = practiceRecord;
   const cond = `${COURSE.shortName}・${goingInfo(race.going).label}馬場・${h.entry.horse.name}（体調 ${formInfo(h.form).label}・今日の適性 ${rankOfScore(h.fit.score)}）`;
   let body: string;
+  const recordLine = (r: PracticeRecord | null) =>
+    r ? `${COURSE.shortName}の自己ベスト <b>${fmtLap(r.time)}</b>${r.horse ? `（${r.horse}${r.going ? `・${goingInfo(r.going).label}` : ''}）` : ''}` : `${COURSE.shortName}の自己ベスト：記録なし`;
   if (h.retired || h.finishTime === null) {
     body = `<div class="pp-time dnf">落馬（DNF）</div>
       <div class="pp-sub">スタミナ切れ・ラチへの接触に気をつけて、もう一度チャレンジ！</div>
+      <div class="pp-sub pp-record">${recordLine(courseBest)}</div>
       <div class="pp-sub">${cond}</div>`;
   } else {
     const raw = h.finishTime;
     const total = Math.round((raw + h.penaltySeconds) * 100) / 100;
     const isBest = best === null || total < best;
     if (isBest) savePracticeBest(COURSE.id, h.entry.id, total);
+    // コース別の自己ベスト（どの馬でも）。更新したら区間タイムごと保存して、次の走行の比較に使う
+    const newRecord = courseBest === null || total < courseBest.time;
+    const diff = courseBest ? total - courseBest.time : null;
+    if (newRecord) {
+      practiceRecord = { time: total, splits: [...practiceSplits], entryId: h.entry.id, horse: h.entry.horse.name, going: race.going, at: Date.now() };
+      saveCourseBest(COURSE.id, practiceRecord);
+    }
     const rivals = race.horses.length > 1 ? `・${h.finishPosition}着 / ${race.horses.length}頭` : '';
-    body = `<div class="pp-time">${fmtLap(total)}${isBest ? '<span class="pp-best">自己ベスト更新！</span>' : ''}</div>
-      <div class="pp-sub">走破 ${fmtLap(raw)}${h.penaltySeconds > 0 ? ` ＋ ペナルティ ${h.penaltySeconds.toFixed(1)}s` : ''}・自己ベスト ${fmtLap(isBest ? total : best!)}${rivals}・ピット ${h.pitCount}回</div>
+    const deltaHtml =
+      diff === null
+        ? '<span class="pp-delta faster">NEW RECORD!</span><small class="pp-first">このコース初記録</small>'
+        : `<span class="pp-delta ${deltaClass(diff)}">${formatDelta(diff)}${newRecord ? ' NEW RECORD!' : ''}</span>`;
+    body = `<div class="pp-time">${fmtLap(total)}${deltaHtml}</div>
+      <div class="pp-sub pp-record">${newRecord && courseBest ? `これまでの${recordLine(courseBest).replace(`${COURSE.shortName}の`, '')} → 更新！` : recordLine(practiceRecord)}</div>
+      <div class="pp-sub">走破 ${fmtLap(raw)}${h.penaltySeconds > 0 ? ` ＋ ペナルティ ${h.penaltySeconds.toFixed(1)}s` : ''}・${esc(h.entry.horse.name)}での自己ベスト ${fmtLap(isBest ? total : best!)}${isBest ? '（更新）' : ''}${rivals}・ピット ${h.pitCount}回</div>
       <div class="pp-sub">${cond}</div>`;
   }
   document.getElementById('pp-body')!.innerHTML = body;
@@ -966,7 +1040,7 @@ for (const c of COURSES) {
   const b = document.createElement('button');
   b.dataset.course = c.id;
   const tags = `${c.surface === 'dirt' ? '・ダート' : ''}${c.night ? '・ナイター' : ''}`;
-  b.innerHTML = `<b>${c.shortName}</b><small>${c.direction === 'right' ? '右回り' : '左回り'}・約${Math.round(new CourseTrack(c).length * c.metersPerBlock).toLocaleString()}m${tags}</small>`;
+  b.innerHTML = `<b>${c.shortName}</b><small>${c.direction === 'right' ? '右回り' : '左回り'}・約${Math.round(new CourseTrack(c).length * c.metersPerBlock).toLocaleString()}m${tags}</small><small class="pb-line"></small>`;
   courseOpts.appendChild(b);
 }
 // 馬場状態（自動 = 天候から抽選）。良・稍重を選ぶと晴れ、重・不良を選ぶと雨になる
@@ -1024,6 +1098,21 @@ const refreshTitleSettings = () => {
   });
   document.getElementById('set-course-desc')!.textContent =
     `${course.description}　風：${windName(course.wind.fromDeg)} 約${course.wind.speed}m/s・雨の確率 ${Math.round(course.rainChance * 100)}%`;
+  // 練習走行：各コースの自己ベスト（タイムアタック）
+  if (setupMode === 'practice') {
+    const bests = loadCourseBests();
+    document.querySelectorAll<HTMLButtonElement>('[data-course]').forEach((b) => {
+      const r = bests[b.dataset.course!];
+      b.querySelector('.pb-line')!.textContent = r ? `PB ${fmtLap(r.time)}` : 'PB --:--.--';
+    });
+    const r = bests[pendingCourse];
+    const pb = document.createElement('span');
+    pb.className = 'pb-desc';
+    pb.textContent = r
+      ? `自己ベスト ${fmtLap(r.time)}${r.horse ? `（${r.horse}${r.going ? `・${goingInfo(r.going).label}` : ''}）` : ''}`
+      : '自己ベスト：記録なし（初挑戦）';
+    document.getElementById('set-course-desc')!.prepend(pb);
+  }
   // 画面の見出し・どの行を出すか
   const [title, desc] = SETUP_TEXT[setupMode];
   document.getElementById('setup-title')!.textContent = title;
@@ -1612,6 +1701,7 @@ renderer.setAnimationLoop((time) => {
   }
   if (racing) {
     hud.update(race);
+    updatePracticeTimer();
     if (appMode === 'race') touchControls.update(race.player);
     standings.update(dt, race);
     minimap.update(race);

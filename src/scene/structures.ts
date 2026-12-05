@@ -166,60 +166,10 @@ function buildFinishPost(track: CourseTrack, topAt: TopAt): THREE.Group {
   return g;
 }
 
-/** コース外周と内馬場に置くブロックの木 */
-function buildTrees(track: CourseTrack, topAt: TopAt, bounds: WorldBounds): THREE.Group {
-  const def = track.def;
-  const half = def.trackWidth / 2;
-  // 内馬場の木はピットレーン・厩舎・坂の法面より内側にだけ置く
-  const pit = def.pitLane;
-  const infieldMin = Math.max(pit.lateral + pit.width / 2 + 14, half + def.embankment + 4);
-  let seed = 12345;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  // 外ラチのすぐ外にも木を並べ、横を流れる景色を増やす（スピード感）
-  const spots: { p: THREE.Vector3; k: number }[] = [];
-  // 木の量はコースごと（森の中のスパは多く、市街地は少なく）
-  const density = def.trees?.density ?? 1;
-  const maxTrees = Math.round(400 * density);
-  for (let tries = 0; tries < 30000 * Math.max(1, density) && spots.length < maxTrees; tries++) {
-    const x = Math.floor(bounds.minX + 3 + rand() * (bounds.maxX - bounds.minX - 6)) + 0.5;
-    const z = Math.floor(bounds.minZ + 3 + rand() * (bounds.maxZ - bounds.minZ - 6)) + 0.5;
-    const { s, lateral } = track.project(x, z);
-    const outside = lateral < -(half + 5);
-    const nearStands =
-      Math.abs(track.diff(s, def.stands.centerS)) < def.stands.length / 2 + 10 && lateral > -(def.stands.offset + 40);
-    const infield = lateral > infieldMin;
-    if (!((outside && !nearStands) || infield)) continue;
-    // インフィールドを舗装したコースでは、舗装の上には木を植えない
-    if (def.infield && track.insideLoop(x, z)) continue;
-    if (spots.some(({ p }) => Math.abs(p.x - x) < 5 && Math.abs(p.z - z) < 5)) continue;
-    spots.push({ p: new THREE.Vector3(x, topAt(x, z), z), k: 1 + rand() * 0.8 });
-  }
-
-  const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 4, 1), lambert(0x6b4a2b), spots.length);
-  const leaves = new THREE.InstancedMesh(new THREE.BoxGeometry(4, 4, 4), lambert(def.trees?.color ?? 0x3f8f2f), spots.length);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  spots.forEach(({ p, k }, i) => {
-    trunks.setMatrixAt(i, m.compose(new THREE.Vector3(p.x, p.y + 2 * k, p.z), q, new THREE.Vector3(k, k, k)));
-    leaves.setMatrixAt(i, m.compose(new THREE.Vector3(p.x, p.y + 5.5 * k, p.z), q, new THREE.Vector3(k, k, k)));
-  });
-  for (const mesh of [trunks, leaves]) {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-  }
-  const g = new THREE.Group();
-  g.add(trunks, leaves);
-  return g;
-}
-
 export function buildStructures(
   track: CourseTrack,
   topAt: TopAt,
-  bounds: WorldBounds,
+  _bounds: WorldBounds,
   teams: readonly ConstructorData[],
 ): { group: THREE.Group; garages: GarageRow } {
   const g = new THREE.Group();
@@ -228,7 +178,6 @@ export function buildStructures(
     buildStands(track, topAt),
     garages.group,
     buildFinishPost(track, topAt),
-    buildTrees(track, topAt, bounds),
   );
   return { group: g, garages: garages.row };
 }

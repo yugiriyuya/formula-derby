@@ -3129,3 +3129,251 @@ body.practice-done #center-msg {
 #setup-screen[data-mode='practice'] .setup-box {
   border-top-color: #2fd08a;
 }
+
+/* --- 競馬新聞風の予想印（◎○▲△☆） --- */
+.np-mark {
+  display: inline-block;
+  width: 16px;
+  margin-right: 3px;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  vertical-align: -1px;
+}
+.np-mark.mk-hon { color: #ff4d4d; }
+.np-mark.mk-tai { color: #4da3ff; }
+.np-mark.mk-tan { color: #ffb02e; }
+.np-mark.mk-ren { color: #c9d2de; }
+.np-mark.mk-ana { color: #ff5fc0; }
+#bet-paddock td.mk .np-mark {
+  margin: 0;
+}
+#bet-forecast {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+#bet-screen.forecast-tab #bet-matrix {
+  display: none;
+}
+#bet-screen.forecast-tab #bet-forecast {
+  display: block;
+}
+/* 紙面：生成り色の紙に黒い文字 */
+#bet-forecast .np-paper {
+  padding: 8px 10px 10px;
+  color: #1b1b1b;
+  background: #f4efe1;
+  border: 1px solid #c9bfa3;
+}
+#bet-forecast .np-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  border-bottom: 3px double #1b1b1b;
+}
+#bet-forecast .np-head b {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+#bet-forecast .np-head span {
+  font-size: 12px;
+  color: #5b5444;
+}
+#bet-forecast .np-picks {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+#bet-forecast .np-picks li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+#bet-forecast .np-mark.big {
+  width: 20px;
+  font-size: 18px;
+}
+#bet-forecast .pk-label {
+  width: 52px;
+  font-size: 11px;
+  color: #6b6350;
+}
+#bet-forecast .pk-no {
+  min-width: 18px;
+  font-weight: 900;
+  text-align: right;
+}
+#bet-forecast .pk-cmt {
+  color: #3a3426;
+  white-space: normal;
+}
+/* 紙面の上では印を濃い色に */
+#bet-forecast .np-mark.mk-hon { color: #c8102e; }
+#bet-forecast .np-mark.mk-tai { color: #1452a8; }
+#bet-forecast .np-mark.mk-tan { color: #b36200; }
+#bet-forecast .np-mark.mk-ren { color: #333; }
+#bet-forecast .np-mark.mk-ana { color: #b0127a; }
+#bet-forecast table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+#bet-forecast th,
+#bet-forecast td {
+  padding: 3px 5px;
+  text-align: center;
+  white-space: nowrap;
+  border-bottom: 1px solid #d6ccb0;
+}
+#bet-forecast thead th {
+  font-size: 11px;
+  font-weight: 800;
+  color: #4a4334;
+  border-bottom: 2px solid #1b1b1b;
+}
+#bet-forecast th.tip,
+#bet-forecast td.tip {
+  width: 44px;
+  border-left: 1px solid #d6ccb0;
+}
+#bet-forecast td.tip .np-mark {
+  width: auto;
+  margin: 0;
+  font-size: 15px;
+}
+#bet-forecast th.hz {
+  text-align: left;
+  font-weight: normal;
+}
+#bet-forecast th.hz small {
+  margin-left: 4px;
+  color: #7a715c;
+}
+#bet-forecast th.hz .sw {
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+#bet-forecast td.odds small {
+  margin-left: 4px;
+  color: #7a715c;
+}
+#bet-forecast td.cmt,
+#bet-forecast th.cmt {
+  min-width: 180px;
+  text-align: left;
+  white-space: normal;
+}
+#bet-forecast tr.marked td.cmt {
+  font-weight: 700;
+}
+#bet-forecast tr:not(.marked) td.cmt {
+  color: #7a715c;
+}
+#bet-forecast td.rsn,
+#bet-forecast th.rsn {
+  text-align: left;
+}
+#bet-forecast .rs {
+  display: inline-block;
+  margin: 1px 2px 1px 0;
+  padding: 0 4px;
+  font-size: 10px;
+  color: #6b6350;
+  border: 1px solid #c9bfa3;
+  border-radius: 2px;
+}
+#bet-forecast .rs.good {
+  color: #fff;
+  background: #2f6f3a;
+  border-color: #2f6f3a;
+}
+#bet-forecast tr.me td,
+#bet-forecast tr.me th {
+  background: rgba(255, 196, 0, 0.18);
+}
+#bet-forecast .you {
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 900;
+  color: #111;
+  background: #ffd23a;
+}
+#bet-forecast .np-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #6b6350;
+}
+#bet-screen .bet-tabs {
+  flex-wrap: wrap;
+}
+
+/* --- 練習走行のコース別自己ベスト（タイムアタック） --- */
+#setup-screen .courses button small.pb-line {
+  display: none;
+  font-weight: 800;
+  color: #2fd08a;
+}
+#setup-screen[data-mode='practice'] .courses button small.pb-line {
+  display: block;
+}
+#set-course-desc .pb-desc {
+  margin-right: 8px;
+  padding: 1px 6px;
+  font-weight: 800;
+  color: #10240f;
+  background: #2fd08a;
+  border-radius: 2px;
+}
+#race-hud .row.pb[hidden] {
+  display: none;
+}
+#race-hud .row.pb {
+  gap: 6px;
+  align-items: baseline;
+}
+#race-hud .row.pb > b:first-of-type {
+  font-variant-numeric: tabular-nums;
+}
+#race-hud .pb-delta {
+  font-variant-numeric: tabular-nums;
+}
+#race-hud .pb-delta.faster,
+#practice-panel .pp-delta.faster {
+  color: #39e07a;
+}
+#race-hud .pb-delta.slower,
+#practice-panel .pp-delta.slower {
+  color: #ff6b5b;
+}
+#practice-panel .pp-delta {
+  margin-left: 12px;
+  font-size: 0.55em;
+  font-weight: 900;
+  vertical-align: middle;
+}
+#practice-panel .pp-first {
+  margin-left: 8px;
+  font-size: 0.4em;
+  color: #aab;
+  vertical-align: middle;
+}
+#practice-panel .pp-record b {
+  color: #fff;
+}
+#race-hud .row.pb .k {
+  white-space: nowrap;
+}

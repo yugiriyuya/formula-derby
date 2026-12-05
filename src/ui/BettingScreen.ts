@@ -4,6 +4,7 @@ import { bracketColor } from '../data/brackets';
 import { constructorOf } from '../data/roster';
 import type { RaceHorse } from '../race/RaceHorse';
 import { APT_KINDS, formInfo, goingInfo, rankOfScore, type AptKind, type Going } from '../data/aptitude';
+import { computeForecast, MARK_INFO, markBadge, TIPSTERS, type Forecast, type HorseForecast } from '../betting/forecast';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -33,6 +34,8 @@ export function todayRankBadge(h: RaceHorse): string {
   return `<span class="apt-badge r${r}" title="今日の馬場への適性">${r}</span>`;
 }
 
+type BetTab = 'odds' | 'paddock' | 'forecast';
+
 /** 金額ボタン（円） */
 const STAKES = [10_000, 50_000, 100_000];
 
@@ -59,7 +62,10 @@ export class BettingScreen {
   private readonly statusEl = document.getElementById('bet-status')!;
   private readonly paddockEl = document.getElementById('bet-paddock')!;
   private ground: BetGround = { surface: 'turf', going: 'ryo' };
-  private tab: 'odds' | 'paddock' = 'odds';
+  private tab: BetTab = 'odds';
+  private readonly forecastEl = document.getElementById('bet-forecast')!;
+  /** 競馬新聞風の予想印（オッズが変わるたびに付け直す） */
+  private forecast: Forecast | null = null;
 
   onConfirm?: (bets: Bet[]) => void;
   onSkip?: () => void;
@@ -97,7 +103,7 @@ export class BettingScreen {
       } else if (b.id === 'bet-add') this.addSelected();
     });
     this.el.querySelectorAll<HTMLButtonElement>('[data-bet-tab]').forEach((b) =>
-      b.addEventListener('click', () => this.setTab(b.dataset.betTab as 'odds' | 'paddock')),
+      b.addEventListener('click', () => this.setTab(b.dataset.betTab as BetTab)),
     );
     this.slipEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button[data-remove]') as HTMLButtonElement | null;
@@ -116,12 +122,67 @@ export class BettingScreen {
     document.body.classList.remove('betting');
   }
 
-  /** オッズ表 ⇔ パドック（各馬の当日の体調・馬場適性）の切り替え。買い目リストはどちらでもそのまま */
-  private setTab(tab: 'odds' | 'paddock') {
+  /** オッズ表 ⇔ パドック（各馬の当日の体調・馬場適性）⇔ 予想印 の切り替え。買い目リストはどれでもそのまま */
+  private setTab(tab: BetTab) {
     this.tab = tab;
     this.el.querySelectorAll<HTMLButtonElement>('[data-bet-tab]').forEach((b) => b.classList.toggle('active', b.dataset.betTab === tab));
     this.el.classList.toggle('paddock-tab', tab === 'paddock');
+    this.el.classList.toggle('forecast-tab', tab === 'forecast');
     if (tab === 'paddock') this.renderPaddock();
+    if (tab === 'forecast') this.renderForecast();
+  }
+
+  /** 予想印を付け直す（オッズ・人気が変わった時） */
+  private refreshForecast() {
+    this.forecast = this.matrix ? computeForecast(this.matrix, this.ground) : null;
+  }
+
+  private forecastOf(h: RaceHorse): HorseForecast | undefined {
+    return this.forecast?.horses.find((f) => f.horse === h);
+  }
+
+  /** 競馬新聞風の予想：本紙の結論（印の付いた馬の短評）と、3 人の予想家の印・根拠の一覧 */
+  private renderForecast() {
+    const m = this.matrix;
+    const fc = this.forecast;
+    if (!m || !fc) return;
+    const name = (f: HorseForecast) =>
+      `<b>${esc(f.horse.entry.horse.name)}</b>${f.horse === this.player ? '<span class="you">YOU</span>' : ''}`;
+    const picks = fc.picks
+      .map(
+        (f) => `<li><span class="np-mark big ${MARK_INFO[f.marks.main!].cls}">${f.marks.main}</span>
+          <span class="pk-label">${MARK_INFO[f.marks.main!].label}</span>
+          <span class="pk-no">${f.horse.postNumber}</span>${name(f)}
+          <span class="pk-cmt">「${esc(f.comment)}」</span></li>`,
+      )
+      .join('');
+    const tipHead = TIPSTERS.map((t) => `<th class="tip">${t.name}</th>`).join('');
+    const rows = fc.horses
+      .map((f) => {
+        const h = f.horse;
+        const team = constructorOf(h.entry);
+        const badge = bracketColor(h.postNumber, m.n);
+        const tips = TIPSTERS.map((t) => `<td class="tip">${markBadge(f, t.id)}</td>`).join('');
+        const reasons = f.reasons.map((r) => `<span class="rs ${r.good ? 'good' : ''}">${esc(r.text)}</span>`).join('');
+        return `<tr class="${h === this.player ? 'me' : ''} ${f.marks.main ? 'marked' : ''}">
+          <td class="no"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span></td>
+          ${tips}
+          <th class="hz"><span class="sw" style="background:${hex(team.color)}"></span>${name(f)}
+            <small>${esc(team.name)}・${h.style.label}</small></th>
+          <td class="odds">${h.odds.toFixed(1)}<small>${h.popularity}人気</small></td>
+          <td class="cmt">${esc(f.comment)}</td>
+          <td class="rsn">${reasons}</td>
+        </tr>`;
+      })
+      .join('');
+    this.forecastEl.innerHTML = `<div class="np-paper">
+      <div class="np-head"><b>本紙の結論</b><span>${this.ground.surface === 'dirt' ? 'ダート' : '芝'}・${goingInfo(this.ground.going).label}馬場${this.pending ? '（オッズ算出中・暫定）' : ''}</span></div>
+      <ul class="np-picks">${picks}</ul>
+      <table><thead><tr><th>馬番</th>${tipHead}<th class="hz">馬名</th><th>単勝</th><th class="cmt">短評</th><th class="rsn">根拠</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+      <div class="np-note">印：◎本命 ○対抗 ▲単穴 △連下 ☆穴・注目。基礎能力・今日の馬場適性・パドックの体調・オッズ（人気）を総合して毎レース自動で付けています。
+        本紙は総合評価、データ班は能力と人気重視、パドック班は体調と馬場適性重視。予想は参考です（レースの結果には影響しません）。</div>
+    </div>`;
   }
 
   /**
@@ -136,6 +197,7 @@ export class BettingScreen {
       `今日の馬場：<b>${this.ground.surface === 'dirt' ? 'ダート' : '芝'}・${goingInfo(this.ground.going).label}</b>　効く適性：${activeAptitudes(this.ground)
         .map((k) => APT_KINDS.find((x) => x.id === k)!.label)
         .join('・')}`;
+    this.refreshForecast();
     this.setTab('odds');
     this.bets = [];
     this.selected = null;
@@ -168,12 +230,14 @@ export class BettingScreen {
     this.matrix = matrix;
     this.pending = false;
     this.selected = null;
+    this.refreshForecast();
     this.matrixEl.classList.remove('pending');
     this.statusEl.innerHTML = `<span class="ok">オッズ確定</span>：能力評価 ＋ 事前シミュレーション ${matrix.trials} 回の着順から算出`;
     this.renderMatrix();
     this.renderSelection();
     this.renderSlip();
     if (this.tab === 'paddock') this.renderPaddock();
+    if (this.tab === 'forecast') this.renderForecast();
   }
 
   /**
@@ -193,6 +257,7 @@ export class BettingScreen {
         const dark = h.popularity >= 6 && (today === 'S' || today === 'A') && h.form >= 1;
         const cells = APT_KINDS.map((k) => `<td class="apt ${active.includes(k.id) ? 'on' : ''}"><span class="apt-badge r${apt[k.id]}">${apt[k.id]}</span></td>`).join('');
         return `<tr class="${h === this.player ? 'me' : ''}">
+          <td class="mk">${markBadge(this.forecastOf(h))}</td>
           <th class="hz"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
             <span class="sw" style="background:${hex(team.color)}"></span><b>${esc(h.entry.horse.name)}</b>${h === this.player ? '<span class="you">YOU</span>' : ''}
             <small>${esc(team.name)}・${h.style.label}</small></th>
@@ -206,7 +271,7 @@ export class BettingScreen {
       })
       .join('');
     const aptHead = APT_KINDS.map((k) => `<th class="${active.includes(k.id) ? 'on' : ''}">${k.label}</th>`).join('');
-    this.paddockEl.innerHTML = `<table><thead><tr><th class="hz">馬</th><th>体調</th><th class="cmt">パドック気配</th>${aptHead}<th>今日の<br>適性</th><th>単勝</th><th></th></tr></thead>
+    this.paddockEl.innerHTML = `<table><thead><tr><th title="本紙の予想印">印</th><th class="hz">馬</th><th>体調</th><th class="cmt">パドック気配</th>${aptHead}<th>今日の<br>適性</th><th>単勝</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table>
       <div class="paddock-note">体調は毎レース変わり、最高速・加速・スタミナの効率にわずかに影響します（絶好調 ◎ 〜 不調 ×）。馬場適性は S（得意）〜 D（苦手）、色付きの列が今日の馬場で効く適性です。
         オッズにも体調と適性を織り込んでいます。<span class="dark-horse">穴</span>＝人気薄でも今日の馬場が得意で体調の良い馬。</div>`;
@@ -232,12 +297,12 @@ export class BettingScreen {
             return `<td data-row="${i}" data-col="${k}" class="${heat}${locked ? ' locked' : ''}${k === n ? ' dnf' : ''}" title="${locked ? '自分の馬の DNF は買えません' : ''}">${locked ? '—' : o.toFixed(1)}</td>`;
           })
           .join('');
-        return `<tr><th class="hz"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
+        return `<tr><th class="hz">${markBadge(this.forecastOf(h))}<span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
           <span class="sw" style="background:${hex(team.color)}"></span><b>${esc(h.entry.horse.name)}</b>${you}
           <small>${esc(team.name)}・${h.style.label} ${formBadge(h)}${todayRankBadge(h)}</small></th>${cells}</tr>`;
       })
       .join('');
-    this.matrixEl.innerHTML = `<table><thead><tr><th class="hz">馬（枠・馬番・コンスト・脚質）</th>${head}<th class="dnf">DNF</th></tr></thead><tbody>${rows}</tbody></table>`;
+    this.matrixEl.innerHTML = `<table><thead><tr><th class="hz">印・馬（枠・馬番・コンスト・脚質）</th>${head}<th class="dnf">DNF</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   private renderSelection() {

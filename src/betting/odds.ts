@@ -76,9 +76,14 @@ export function horseRating(h: RaceHorse, p: CourseProfile, laps: number): numbe
   r += (h.abilityFactor - 1) * 14;
   // 馬場適性（今日の路面・馬場状態）と当日の体調（パドック）。最高速の倍率は AI の強さと同じ効き方、
   // 加速・スタミナ消費の倍率は小さめに（長いレースほどスタミナの差が効く）
-  r += (h.fit.speed - 1) * 14 + (h.fit.accel - 1) * 2 + (1 - h.fit.drain) * (1 + 0.2 * Math.max(0, laps / 5 - 1));
+  r += fitRating(h, laps);
   r -= (h.postNumber - 1) * 0.005; // 内枠がほんの少しだけ有利
   return r;
+}
+
+/** 馬場適性・当日の体調ぶんの実力の上乗せ（horseRating の一部。予想印では基礎能力と分けて見る） */
+export function fitRating(h: RaceHorse, laps = 5): number {
+  return (h.fit.speed - 1) * 14 + (h.fit.accel - 1) * 2 + (1 - h.fit.drain) * (1 + 0.2 * Math.max(0, laps / 5 - 1));
 }
 
 /**

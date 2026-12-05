@@ -68,6 +68,42 @@ class FaceBuilder {
   }
 }
 
+/** ワールドの外に広げる地面の半径（カメラの描画距離・霧の奥まで） */
+const OUTER_GROUND = 3000;
+
+/**
+ * ワールド（ブロックの地面）の外側に広がる平らな芝生。ワールドの縁で地面が途切れて
+ * 宙に浮いて見えないよう、ワールドを囲む 4 枚の板で地平線まで埋める（ワールドとは重ねない）。
+ */
+function buildOuterGround(b: WorldBounds, material: THREE.Material): THREE.Mesh {
+  const R = OUTER_GROUND;
+  const rects: [number, number, number, number][] = [
+    [b.minX - R, b.maxX + R, b.minZ - R, b.minZ], // 北
+    [b.minX - R, b.maxX + R, b.maxZ, b.maxZ + R], // 南
+    [b.minX - R, b.minX, b.minZ, b.maxZ], // 西
+    [b.maxX, b.maxX + R, b.minZ, b.maxZ], // 東
+  ];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (const [x0, x1, z0, z1] of rects) {
+    const base = pos.length / 3;
+    pos.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0);
+    // ワールドの草と同じテクスチャを 1 ブロック 1 回で貼り、継ぎ目を見せない
+    uv.push(x0, z0, x0, z1, x1, z1, x1, z0);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, material);
+  mesh.receiveShadow = true;
+  mesh.name = 'outer-ground';
+  return mesh;
+}
+
 /**
  * コース定義を 1x1 のブロックに変換して描画する。
  * ブロックの上面は y = height（0.5 刻み）。描画は見えている面だけをまとめた 1 メッシュ／マテリアル。
@@ -99,7 +135,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
     return Math.round(track.elevationAt(s) * k * 2) / 2;
   };
 
-  const classify = (s: number, lat: number, x: number, z: number): Block => {
+  const classify = (s: number, lat: number): Block => {
     if (Math.abs(lat) <= half) {
       if (Math.abs(track.diff(s, def.finishS)) < 0.5) return Block.Finish;
       // ダート：ハローをかけた筋（幅方向に細い明暗）。芝：進行方向の縞 × 幅方向の帯 = 市松模様の刈り込み
@@ -109,8 +145,8 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
     }
     const pitLat = track.pitLateralAt(s);
     if (pitLat !== null && lat > half && Math.abs(lat - pitLat) <= pit.width / 2) return Block.Stone;
-    // インフィールドをグレーの舗装にするコース（芝の走路のすぐ脇は草の縁を残す）
-    if (def.infield && Math.abs(lat) > half + def.infield.verge && track.insideLoop(x, z)) return Block.Concrete;
+    // インフィールドは一旦すべて平坦な芝生にそろえる（コースごとの景観を作り込むまでのベース状態。
+    // 以前はサーキットのインフィールドをグレーの舗装にしていた：def.infield / Block.Concrete）
     if (lat < -half && lat >= -stands.offset && Math.abs(track.diff(s, stands.centerS)) <= stands.length / 2) {
       return Block.Stone; // スタンド前のエプロン
     }
@@ -122,7 +158,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
       const { s, lateral } = track.project(bounds.minX + ix + 0.5, bounds.minZ + iz + 0.5);
       const i = iz * width + ix;
       heights[i] = heightOf(s, lateral);
-      types[i] = classify(s, lateral, bounds.minX + ix + 0.5, bounds.minZ + iz + 0.5);
+      types[i] = classify(s, lateral);
     }
   }
 
@@ -231,6 +267,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
   }
   const turf = new TurfSurface(turfCells, bounds, def.surface === 'dirt' ? tex.sand : tex.turfA, def.surface === 'dirt');
   group.add(turf.mesh);
+  group.add(buildOuterGround(bounds, m.grassTop));
 
   return {
     group,
