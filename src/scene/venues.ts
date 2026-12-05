@@ -1,6 +1,7 @@
 import type { CourseTrack } from '../course/CourseTrack';
 import { buildKyotoVenue, kyotoLayout, KYOTO_COURSE_ID, type KyotoLayout } from './kyoto';
 import { buildInterlagosVenue, INTERLAGOS_COURSE_ID, interlagosLayout } from './interlagos';
+import { buildKawasakiVenue, KAWASAKI_COURSE_ID, kawasakiLayout } from './kawasaki';
 import type { Venue, VenueLayout } from './venue';
 
 type TopAt = (x: number, z: number) => number;
@@ -19,5 +20,9 @@ export const VENUES: Record<string, VenueDef> = {
   [INTERLAGOS_COURSE_ID]: {
     layout: interlagosLayout,
     build: (track, topAt) => buildInterlagosVenue(track, topAt),
+  },
+  [KAWASAKI_COURSE_ID]: {
+    layout: kawasakiLayout,
+    build: (track, topAt) => buildKawasakiVenue(track, topAt),
   },
 };

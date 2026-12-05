@@ -13,6 +13,8 @@ export enum Block {
   Concrete,
   /** 敷地の外：地面を描かない（周りのマスの側面が見える） */
   None,
+  /** コースの外側の舗装（コンクリートより暗いアスファルト） */
+  Asphalt,
 }
 
 export interface WorldBounds {
@@ -119,6 +121,8 @@ export interface CourseWorldOptions {
   outerGround?: boolean;
   /** 地面を描くマスか（false のマスは空白。省略時は全部描く） */
   keep?: (s: number, lateral: number, x: number, z: number) => boolean;
+  /** 芝生の代わりに舗装する（内馬場はコンクリート、コースの外側はアスファルト。都市型の競馬場） */
+  paved?: boolean;
 }
 
 export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: CourseWorldOptions = {}): CourseWorld {
@@ -161,6 +165,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
     if (lat < -half && lat >= -stands.offset && Math.abs(track.diff(s, stands.centerS)) <= stands.length / 2) {
       return Block.Stone; // スタンド前のエプロン
     }
+    if (opts.paved) return lat > 0 ? Block.Concrete : Block.Asphalt;
     return Block.Grass;
   };
 
@@ -189,6 +194,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
     white: mat(tex.white),
     stone: mat(tex.stone),
     concrete: new THREE.MeshLambertMaterial({ map: tex.stone, color: 0xd4d6d8 }),
+    asphalt: new THREE.MeshLambertMaterial({ map: tex.stone, color: 0x7a7e84 }),
     grassSide: mat(tex.grassSide),
     dirt: mat(tex.dirt),
   };
@@ -200,8 +206,9 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
     [Block.Stone]: m.stone,
     [Block.Concrete]: m.concrete,
     [Block.None]: m.grassTop, // 描かない
+    [Block.Asphalt]: m.asphalt,
   };
-  const sideMat = (b: Block) => (b === Block.Stone ? m.stone : b === Block.Concrete ? m.concrete : m.grassSide);
+  const sideMat = (b: Block) => (b === Block.Stone ? m.stone : b === Block.Concrete ? m.concrete : b === Block.Asphalt ? m.asphalt : m.grassSide);
 
   const builders = new Map<THREE.Material, FaceBuilder>();
   const builder = (material: THREE.Material) => {

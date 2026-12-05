@@ -177,7 +177,7 @@ if (venueLayout) {
     WORLD_BOUNDS.maxZ = Math.max(WORLD_BOUNDS.maxZ, Math.ceil(p.z) + 6);
   }
 }
-const world = buildCourseWorld(track, WORLD_BOUNDS, venueLayout ? { outerGround: false, keep: venueLayout.keep } : {});
+const world = buildCourseWorld(track, WORLD_BOUNDS, venueLayout ? { outerGround: false, keep: venueLayout.keep, paved: venueLayout.paved } : {});
 scene.add(world.group);
 scene.add(buildFences(track, world.topAt));
 scene.add(buildDistanceMarkers(track, world.topAt));
@@ -191,7 +191,7 @@ if (coreScenery.length > 0) scene.add(buildScenery(track, world.topAt, WORLD_BOU
 const labels = buildLabels(track);
 scene.add(labels);
 // コースごとの作り込み（京都：池と弁天島・ターフビジョン・ウィナーズサークル・スタンド背面・植栽／
-// インテルラゴス：ターフビジョン・コース内外のスタンド・オレンジ系の街並み）
+// インテルラゴス：ターフビジョン・コース内外のスタンド・オレンジ系の街並み／川崎：舗装・ターフビジョン・高層ビル群）
 const venue: Venue | null = venueDef && venueLayout ? venueDef.build(track, world.topAt, venueLayout) : null;
 if (venue) {
   scene.add(venue.group);

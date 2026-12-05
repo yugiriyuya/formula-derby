@@ -27,6 +27,11 @@ export interface TurfVisionSpec {
   sign: string;
   heading: string;
   welcome: [string, string];
+  /**
+   * コースの外側に置いて、内側（内馬場越しのスタンド）の方を向けるか。省略時はコースの内側に置いて外側（スタンド）を向ける。
+   * lateral は内側が +（外側に置く時は負の値）
+   */
+  faceInward?: boolean;
 }
 
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
@@ -97,6 +102,8 @@ export class TurfVisionScreen {
     const videoW = (H * 16) / 9;
     const f = track.frameAt(spec.s, spec.lateral);
     const g = facingGroup(track, spec.s, spec.lateral, topAt(f.position.x, f.position.z));
+    // 画面はいつもローカル -z を向く。外側に置いて内側を向ける時は半回転
+    if (spec.faceInward) g.rotation.y += Math.PI;
     g.name = 'turf-vision';
     const steel = lambert(0x6c727c);
     const frame = lambert(0x23272e);

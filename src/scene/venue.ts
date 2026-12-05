@@ -14,6 +14,8 @@ export interface VenueLayout {
   footprint: { x: number; z: number }[];
   /** コースの外側に取る余白（ブロック。中心線の範囲から） */
   margin: number;
+  /** 地面を芝生でなく舗装にする（都市型の競馬場） */
+  paved?: boolean;
 }
 
 export interface Venue {
