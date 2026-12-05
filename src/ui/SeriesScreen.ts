@@ -7,7 +7,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const swatch = (color: number) => `<span class="team" style="display:inline-block;width:8px;height:12px;margin-right:4px;background:${hex(color)}"></span>`;
 
 /**
- * シリーズ戦の順位画面。各レースの後（第 n 戦終了）と、全 10 戦の後（シリーズチャンピオン決定）に出す。
+ * シリーズ戦の順位画面。各レースの後（第 n 戦終了）と、全戦の後（シリーズチャンピオン決定）に出す。
  *  - コンストラクターズランキング（6 チームの合計ポイント・優勝回数）
  *  - 馬（ドライバー）ランキング（ポイント・優勝・表彰台）
  *  - 各ラウンドの勝者

@@ -1,6 +1,6 @@
 import { AI_LEVELS, DEFAULT_EDITS, saveEdits, type GameEdits } from '../data/edits';
 import { CONSTRUCTORS, ENTRIES } from '../data/roster';
-import { COURSES } from '../course/courses';
+import { COURSES, isCourseLocked } from '../course/courses';
 import { CONTROL_MODES, loadControlMode, saveControlMode, type ControlMode } from '../data/controls';
 import { RUNNING_STYLES, type RunningStyle } from '../data/runningStyles';
 import { APT_KINDS, APT_RANKS, isAptRank, type AptRank } from '../data/aptitude';
@@ -78,8 +78,11 @@ export class EditScreen {
   private render() {
     this.el.querySelectorAll<HTMLButtonElement>('[data-edit-tab]').forEach((b) => b.classList.toggle('active', b.dataset.editTab === this.tab));
     if (this.tab === 'preview') {
-      const cards = COURSES.map(
-        (c) => `<button class="preview-course" data-preview-course="${c.id}"><b>${esc(c.shortName)}</b>
+      const cards = COURSES.map((c) =>
+        isCourseLocked(c.id)
+          ? // 準備中のコース：名前は伏せて「？？」、押しても開かない
+            `<button class="preview-course locked" disabled title="準備中（COMING SOON）"><b>？？</b><small>COMING SOON</small><span>このコースは準備中です</span></button>`
+          : `<button class="preview-course" data-preview-course="${c.id}"><b>${esc(c.shortName)}</b>
           <small>${c.direction === 'right' ? '右回り' : '左回り'}${c.surface === 'dirt' ? '・ダート' : '・芝'}${c.night ? '・ナイター' : ''}</small>
           <span>${esc(c.description)}</span></button>`,
       ).join('');

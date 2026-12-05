@@ -1,4 +1,4 @@
-import { COURSES } from '../course/courses';
+import { isCourseLocked, PLAYABLE_COURSES } from '../course/courses';
 import { fieldEntries, teamsOf } from '../data/roster';
 import { racePoints } from './points';
 import type { Race, Weather } from './Race';
@@ -61,7 +61,10 @@ export function loadSeries(): SeriesState | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as SeriesState;
-    return s && s.version === 1 && Array.isArray(s.rounds) ? s : null;
+    if (!s || s.version !== 1 || !Array.isArray(s.rounds)) return null;
+    // 以前のシリーズの続き：まだ走っていないラウンドのうち、準備中になったコースは外す（走り終えたラウンドの結果はそのまま）
+    s.rounds = s.rounds.filter((r, i) => i < s.round || !isCourseLocked(r.courseId));
+    return s;
   } catch {
     return null;
   }
@@ -76,7 +79,7 @@ export function saveSeries(s: SeriesState | null) {
   }
 }
 
-/** 新しいシリーズ：全 10 コースを順に。天候と風はコースごとの傾向から最初に決めておく */
+/** 新しいシリーズ：遊べるコース（準備中のコースを除く）を順に。天候と風はコースごとの傾向から最初に決めておく */
 export function newSeries(mode: 'race' | 'spectate', laps: number, qualifying: boolean, fieldSize = 12): SeriesState {
   return {
     version: 1,
@@ -85,7 +88,7 @@ export function newSeries(mode: 'race' | 'spectate', laps: number, qualifying: b
     laps,
     qualifying,
     round: 0,
-    rounds: COURSES.map((c) => ({
+    rounds: PLAYABLE_COURSES.map((c) => ({
       courseId: c.id,
       weather: Math.random() < c.rainChance ? 'rain' : 'sunny',
       wind: randomWind(c.wind),

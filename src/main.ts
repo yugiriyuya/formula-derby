@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { COURSES, courseById } from './course/courses';
+import { COURSES, courseById, isCourseLocked, PLAYABLE_COURSES } from './course/courses';
 import { loadSettings, saveSettings, type LapsOption, type PracticeRivals } from './data/settings';
 import {
   formatDelta,
@@ -1060,11 +1060,22 @@ const setupScreen = document.getElementById('setup-screen')!;
 const titleBusy = document.createElement('div');
 titleBusy.className = 'busy';
 setupScreen.querySelector('.setup-box')!.appendChild(titleBusy);
+// シリーズ戦の戦数（準備中のコースを除いた遊べるコースの数）
+document.querySelectorAll('.series-count').forEach((e) => (e.textContent = String(PLAYABLE_COURSES.length)));
 const courseOpts = document.getElementById('set-course')!;
 courseOpts.classList.add('courses');
 for (const c of COURSES) {
   const b = document.createElement('button');
   b.dataset.course = c.id;
+  if (isCourseLocked(c.id)) {
+    // 準備中のコース：名前は伏せて「？？」、押しても選べない
+    b.disabled = true;
+    b.classList.add('locked');
+    b.title = '準備中（COMING SOON）';
+    b.innerHTML = `<b>？？</b><small>COMING SOON</small><small class="pb-line"></small>`;
+    courseOpts.appendChild(b);
+    continue;
+  }
   const tags = `${c.surface === 'dirt' ? '・ダート' : ''}${c.night ? '・ナイター' : ''}`;
   b.innerHTML = `<b>${c.shortName}</b><small>${c.direction === 'right' ? '右回り' : '左回り'}・約${Math.round(new CourseTrack(c).length * c.metersPerBlock).toLocaleString()}m${tags}</small><small class="pb-line"></small>`;
   courseOpts.appendChild(b);
@@ -1099,7 +1110,7 @@ for (const e of ENTRIES) {
 const SETUP_TEXT: Record<SetupMode, [string, string]> = {
   race: ['シンプルレース', '自分の馬に騎乗して 1 戦を走ります。条件を選んでスタート（ベッティング画面へ）'],
   spectate: ['観戦モード', '全頭 AI のレースを観戦。オッズ表で勝負してからスタート'],
-  series: ['シリーズ戦', '全 10 コースを順に転戦するチャンピオンシップ（天候は各戦で抽選）'],
+  series: ['シリーズ戦', `全 ${PLAYABLE_COURSES.length} コースを順に転戦するチャンピオンシップ（天候は各戦で抽選）`],
   practice: ['練習走行', '好きなコース・馬場・馬で 1 周だけのフリー走行（ベッティング・賞金・シリーズへの影響なし）'],
 };
 const refreshTitleSettings = () => {
@@ -1129,6 +1140,7 @@ const refreshTitleSettings = () => {
     const bests = loadCourseBests();
     document.querySelectorAll<HTMLButtonElement>('[data-course]').forEach((b) => {
       const r = bests[b.dataset.course!];
+      if (isCourseLocked(b.dataset.course!)) return;
       b.querySelector('.pb-line')!.textContent = r ? `PB ${fmtLap(r.time)}` : 'PB --:--.--';
     });
     const r = bests[pendingCourse];
@@ -1167,6 +1179,8 @@ const closeSetup = () => {
 };
 document.querySelectorAll<HTMLButtonElement>('[data-course]').forEach((b) =>
   onClick(b, () => {
+    // 準備中のコースは選べない
+    if (isCourseLocked(b.dataset.course!)) return;
     pendingCourse = b.dataset.course!;
     refreshTitleSettings();
   }),
@@ -1515,7 +1529,7 @@ if (initialMode === 'race' || initialMode === 'spectate') {
     // 早送りでレースが終わっていたらすぐリザルト。&replay=秒 ならその時点のリプレイで一時停止
     if (race.phase === 'finished') {
       // 確認用：&series=1 ならシリーズ戦の 1 戦目として記録し、シリーズ順位を開く（保存はしない）。
-      // &series=final なら全 10 戦をこのレースの結果で埋めてチャンピオン画面を開く
+      // &series=final なら全戦をこのレースの結果で埋めてチャンピオン画面を開く
       const demo = params.get('series');
       if (demo) {
         series = newSeries(chosenMode, race.laps, false);

@@ -3381,3 +3381,18 @@ body.practice-done #center-msg {
 #spectator-panel button[hidden] {
   display: none;
 }
+
+/* --- 準備中のコース（？？ / COMING SOON）：選べない --- */
+#setup-screen .courses button.locked,
+.preview-course.locked {
+  cursor: not-allowed;
+  opacity: 0.45;
+  filter: grayscale(1);
+  border-style: dashed;
+}
+#setup-screen .courses button.locked small,
+.preview-course.locked small {
+  color: #ffd23a;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
