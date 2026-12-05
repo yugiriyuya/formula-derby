@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import type { CourseTrack } from '../course/CourseTrack';
-import type { Race } from '../race/Race';
-import type { RaceHorse } from '../race/RaceHorse';
-import { bracketColor } from '../data/brackets';
-import { constructorOf } from '../data/roster';
-import { goingInfo } from '../data/aptitude';
+import { TurfVisionScreen } from './turfVision';
+import type { Venue, VenueLayout } from './venue';
 
 /**
  * 京都競馬場の作り込み（京都 芝外回りのときだけ置く）。
@@ -66,7 +63,7 @@ function localToWorld(track: CourseTrack, s: number, lateral: number, lx: number
  *  - 施設の区画：ホームストレッチの外側（スタンド・スタンド背面・ウィナーズサークル）の長方形
  *  - それ以外のコースの外側は外ラチの外の植栽の帯（OUTER_KEEP）まで。その外の地面は描かない
  */
-export interface KyotoLayout {
+export interface KyotoLayout extends VenueLayout {
   /** 地面を描くマスか（courseWorld の keep） */
   keep(s: number, lateral: number, x: number, z: number): boolean;
   /** 施設の区画の中か */
@@ -103,6 +100,7 @@ export function kyotoLayout(track: CourseTrack): KyotoLayout {
     [rect.lx1, 0],
   ].map(([lx, lz]) => localToWorld(track, st.centerS, 0, lx, lz));
   return {
+    margin: Math.ceil(half + 16),
     keep: (_s, lateral, x, z) => lateral > -(half + OUTER_KEEP) || inVenue(x, z),
     inVenue,
     footprint,
@@ -515,179 +513,10 @@ function buildPond(track: CourseTrack, topAt: TopAt): PondResult | null {
 
 // ---------------------------------------------------------------- ターフビジョン
 
-/** 横長の大型スクリーン（約 4:1）。左に中継映像（16:9）、右に順位・ラップ表示 */
+/** 横長の大型スクリーン（約 4:1）。左に中継映像（16:9）、右に順位・ラップ表示（turfVision.ts） */
 const SCREEN_W = 68;
 const SCREEN_H = 17;
-const VIDEO_W = (SCREEN_H * 16) / 9;
 const SCREEN_BOTTOM = 8;
-
-interface TurfVision {
-  group: THREE.Group;
-  screens: THREE.Object3D[];
-  rt: THREE.WebGLRenderTarget;
-  cam: THREE.PerspectiveCamera;
-  info: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
-  /** スクリーン面の中心（ワールド） */
-  center: THREE.Vector3;
-}
-
-function buildTurfVision(track: CourseTrack, topAt: TopAt): TurfVision {
-  const st = track.def.stands;
-  // スタンド中央の正面、厩舎のずっと裏（中継俯瞰のカメラより奥）
-  const lateral = SCREEN_LATERAL;
-  const f = track.frameAt(st.centerS, lateral);
-  const g = frameGroup(track, st.centerS, lateral, topAt(f.position.x, f.position.z));
-  g.name = 'turf-vision';
-  const steel = lambert(0x6c727c);
-  const frame = lambert(0x23272e);
-  // 支柱と控えの梁
-  for (const x of [-SCREEN_W / 2 + 4, -SCREEN_W / 6, SCREEN_W / 6, SCREEN_W / 2 - 4]) {
-    put(g, box(1.4, SCREEN_BOTTOM, 1.4, steel), x, 0, 0.6);
-    put(g, box(0.5, SCREEN_BOTTOM * 0.9, 0.5, steel), x, 0, 3.2).rotation.x = -0.35;
-  }
-  put(g, box(SCREEN_W + 3, 1.2, 2.4, steel), 0, SCREEN_BOTTOM - 1.2, 0.6);
-  // 外枠（裏面は骨組み風に）
-  put(g, box(SCREEN_W + 2, SCREEN_H + 3.2, 1.6, frame), 0, SCREEN_BOTTOM - 0.4, 0.4);
-  for (let x = -SCREEN_W / 2; x <= SCREEN_W / 2; x += 5) put(g, box(0.3, SCREEN_H + 2.4, 0.3, steel, false), x, SCREEN_BOTTOM, 1.35);
-  for (let y = 1; y < SCREEN_H + 2; y += 3.4) put(g, box(SCREEN_W + 1, 0.3, 0.3, steel, false), 0, SCREEN_BOTTOM + y, 1.35);
-  // 上の看板（KYOTO TURF VISION）
-  const sign = document.createElement('canvas');
-  sign.width = 768;
-  sign.height = 48;
-  const sctx = sign.getContext('2d')!;
-  sctx.fillStyle = '#0d3b2a';
-  sctx.fillRect(0, 0, 768, 48);
-  sctx.fillStyle = '#ffd23a';
-  sctx.font = 'bold 30px system-ui, sans-serif';
-  sctx.textAlign = 'center';
-  sctx.textBaseline = 'middle';
-  sctx.fillText('KYOTO RACECOURSE  TURF VISION', 384, 26);
-  const signTex = new THREE.CanvasTexture(sign);
-  signTex.colorSpace = THREE.SRGBColorSpace;
-  const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W - 12, 2.2), new THREE.MeshBasicMaterial({ map: signTex }));
-  signMesh.rotation.y = Math.PI; // スタンド（ローカル -z）の方を向ける
-  signMesh.position.set(0, SCREEN_BOTTOM + SCREEN_H + 1.6, -0.45);
-  g.add(signMesh);
-
-  // 中継映像（左）と順位・ラップ表示（右）。映像はリニアのまま描き、スクリーンの描画で画面の色空間に変換する（半精度で暗部の縞を防ぐ）
-  const rt = new THREE.WebGLRenderTarget(448, 252, { type: THREE.HalfFloatType });
-  const video = new THREE.Mesh(new THREE.PlaneGeometry(VIDEO_W, SCREEN_H), new THREE.MeshBasicMaterial({ map: rt.texture }));
-  video.rotation.y = Math.PI;
-  // 正面から見て左 = ローカル +x（PI 回転しているので）
-  video.position.set(SCREEN_W / 2 - VIDEO_W / 2 - 0.3, SCREEN_BOTTOM + SCREEN_H / 2, -0.42);
-  g.add(video);
-  const infoW = SCREEN_W - VIDEO_W - 1;
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = Math.round((1024 * SCREEN_H) / infoW);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const info = new THREE.Mesh(new THREE.PlaneGeometry(infoW, SCREEN_H), new THREE.MeshBasicMaterial({ map: tex }));
-  info.rotation.y = Math.PI;
-  info.position.set(-(SCREEN_W / 2 - infoW / 2 - 0.3), SCREEN_BOTTOM + SCREEN_H / 2, -0.42);
-  g.add(info);
-
-  const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 1600);
-  const center = new THREE.Vector3(f.position.x, g.position.y + SCREEN_BOTTOM + SCREEN_H / 2, f.position.z);
-  return { group: g, screens: [video, info], rt, cam, info: { canvas, tex }, center };
-}
-
-const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-
-/**
- * 中継映像で追う馬：いま先頭を走っている馬（ゴールした馬・落馬した馬は除く）。
- * 全頭ゴールしたら勝ち馬、発走前は 1 番手（ゲートの並び）
- */
-export function screenLeader(race: Race): RaceHorse | null {
-  if (race.phase === 'finished') return race.horses.find((h) => h.finishPosition === 1) ?? race.standings[0] ?? null;
-  return race.standings.find((h) => !h.finished && !h.retired) ?? race.horses.find((h) => h.finishPosition === 1) ?? race.standings[0] ?? null;
-}
-
-/** 右側の表示（順位・ラップ・馬場）を描き直す。上位 12 頭を 2 列に */
-function drawInfo(ctx: CanvasRenderingContext2D, race: Race | null, live: boolean, courseName: string, leader: RaceHorse | null) {
-  const W = ctx.canvas.width;
-  const H = ctx.canvas.height;
-  ctx.fillStyle = '#05090f';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#0d3b2a';
-  ctx.fillRect(0, 0, W, 56);
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffd23a';
-  ctx.font = 'bold 28px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(courseName, 16, 29);
-  if (!race || !live) {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 64px system-ui, sans-serif';
-    ctx.fillText('KYOTO RACECOURSE', W / 2, H * 0.4);
-    ctx.font = '30px system-ui, sans-serif';
-    ctx.fillStyle = '#9fd8b8';
-    ctx.fillText('京都競馬場へようこそ', W / 2, H * 0.58);
-    const d = new Date();
-    ctx.fillStyle = '#ffd23a';
-    ctx.font = 'bold 36px system-ui, sans-serif';
-    ctx.fillText(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, W / 2, H * 0.74);
-    return;
-  }
-  const n = race.horses.length;
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 28px system-ui, sans-serif';
-  const top = race.standings[0];
-  const status =
-    race.phase === 'finished' ? '確定' : race.phase === 'countdown' ? '発走前' : `LAP ${Math.min(race.laps, top.lapsCompleted + 1)}/${race.laps}   ${fmtTime(race.time)}`;
-  ctx.fillText(status, W - 16, 29);
-
-  const mpb = race.track.def.metersPerBlock;
-  const rows = race.standings.slice(0, 12);
-  const perCol = 6;
-  const colW = (W - 24) / 2;
-  const rowH = (H - 56 - 58) / perCol;
-  rows.forEach((h, i) => {
-    const x0 = 8 + Math.floor(i / perCol) * (colW + 8);
-    const y = 56 + 6 + (i % perCol) * rowH + rowH / 2;
-    const isLeader = h === leader;
-    ctx.fillStyle = isLeader ? '#3a2f08' : i % 2 ? '#0b121c' : '#0f1824';
-    ctx.fillRect(x0, y - rowH / 2 + 2, colW, rowH - 4);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = i === 0 ? '#ffd23a' : '#fff';
-    ctx.font = 'bold 28px system-ui, sans-serif';
-    const pos = h.finishPosition ?? i + 1;
-    ctx.fillText(h.retired ? '中' : String(pos), x0 + 24, y + 1);
-    const bc = bracketColor(h.postNumber, n);
-    ctx.fillStyle = bc.bg;
-    ctx.fillRect(x0 + 46, y - 16, 34, 32);
-    ctx.fillStyle = bc.fg;
-    ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText(String(h.postNumber), x0 + 63, y + 1);
-    ctx.fillStyle = hex(constructorOf(h.entry).color);
-    ctx.fillRect(x0 + 86, y - 16, 7, 32);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 26px system-ui, sans-serif';
-    ctx.fillText(h.entry.horse.name.slice(0, 9), x0 + 102, y + 1);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#9fb3c8';
-    ctx.font = '22px system-ui, sans-serif';
-    let gap = '';
-    if (h.finishTime !== null && top.finishTime !== null) gap = i === 0 ? fmtTime(h.finishTime) : `+${(h.finishTime - top.finishTime).toFixed(2)}`;
-    else if (i > 0 && !h.retired) gap = `+${(((top.progress - h.progress) * mpb) / Math.max(8, top.speed)).toFixed(1)}`;
-    ctx.fillText(gap, x0 + colW - 10, y + 1);
-  });
-  // 下の帯：中継で追っている先頭の馬と、天候・馬場
-  ctx.fillStyle = '#0d3b2a';
-  ctx.fillRect(0, H - 52, W, 52);
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.fillStyle = '#ffd23a';
-  const lead = leader ? `${race.phase === 'finished' ? '優勝' : '先頭'}  ${leader.postNumber}番 ${leader.entry.horse.name}` : '';
-  ctx.fillText(`◀ 中継映像：${lead}`, 16, H - 25);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#e8f5ee';
-  ctx.fillText(`${race.weather === 'rain' ? '雨' : '晴'}・芝 ${goingInfo(race.going).label}　${n}頭立て　${race.laps}周`, W - 16, H - 25);
-}
 
 // ---------------------------------------------------------------- ウィナーズサークル
 
@@ -939,51 +768,33 @@ function buildTreeBelt(track: CourseTrack, topAt: TopAt, layout: KyotoLayout): T
 
 // ---------------------------------------------------------------- まとめ
 
-export interface KyotoVenue {
-  group: THREE.Group;
-  /** ターフビジョンの画面の中心（観戦モードの「ビジョン」視点で見る所） */
-  screenCenter: THREE.Vector3;
-  /**
-   * 毎フレーム：水面の揺らぎ、ターフビジョンの中継映像（数フレームおきに別カメラで描く）と順位表示
-   * @param live レース中（ベッティング・タイトル中は false：歓迎表示と場内の映像）
-   */
-  update(dt: number, renderer: THREE.WebGLRenderer, scene: THREE.Scene, viewer: THREE.Camera, race: Race, live: boolean): void;
-  /** 中継映像に映したくない物（画面上のラベルなど） */
-  hideInVideo: THREE.Object3D[];
-}
+export type KyotoVenue = Venue;
 
-export function buildKyotoVenue(track: CourseTrack, topAt: TopAt, layout: KyotoLayout): KyotoVenue {
+export function buildKyotoVenue(track: CourseTrack, topAt: TopAt, layout: KyotoLayout): Venue {
   const group = new THREE.Group();
   group.name = 'kyoto-venue';
   const pond = buildPond(track, topAt);
   if (pond) group.add(pond.group);
-  const tv = buildTurfVision(track, topAt);
-  group.add(tv.group);
+  // ターフビジョン：スタンド中央の正面、厩舎のずっと裏（中継俯瞰のカメラより奥）
+  const screen = new TurfVisionScreen(track, topAt, {
+    s: track.def.stands.centerS,
+    lateral: SCREEN_LATERAL,
+    width: SCREEN_W,
+    height: SCREEN_H,
+    bottom: SCREEN_BOTTOM,
+    sign: 'KYOTO RACECOURSE  TURF VISION',
+    heading: '京都競馬場',
+    welcome: ['KYOTO RACECOURSE', '京都競馬場へようこそ'],
+  });
+  group.add(screen.group);
   group.add(buildWinnersCircle(track, topAt).group);
   group.add(buildBackyard(track, topAt).group);
   group.add(buildTreeBelt(track, topAt, layout));
-
-  const ctx = tv.info.canvas.getContext('2d')!;
-  const courseName = '京都競馬場';
-  drawInfo(ctx, null, false, courseName, null);
-  tv.info.tex.needsUpdate = true;
-  let infoTimer = 0;
-  let frame = 0;
-  let wasLive: boolean | null = null;
-  const camPos = new THREE.Vector3();
-  const camLook = new THREE.Vector3();
-  let camInit = false;
-  let idleT = 0;
-  let lastLeader: RaceHorse | null = null;
-  const frustum = new THREE.Frustum();
-  const projScreen = new THREE.Matrix4();
-  const screenSphere = new THREE.Sphere(tv.center, SCREEN_W * 0.6);
   const hideInVideo: THREE.Object3D[] = [];
-  const half = track.def.trackWidth / 2;
 
   return {
     group,
-    screenCenter: tv.center.clone(),
+    screenCenter: screen.center.clone(),
     hideInVideo,
     update(dt, renderer, scene, viewer, race, live) {
       // 水面の揺らぎ
@@ -991,63 +802,7 @@ export function buildKyotoVenue(track: CourseTrack, topAt: TopAt, layout: KyotoL
         pond.water.normalMap.offset.x += dt * 0.012;
         pond.water.normalMap.offset.y += dt * 0.007;
       }
-      const leader = live ? screenLeader(race) : null;
-      // 順位表示（0.25 秒ごと。レース中かどうか・先頭が変わった時はすぐ）
-      infoTimer -= dt;
-      if (infoTimer <= 0 || wasLive !== live || leader !== lastLeader) {
-        infoTimer = 0.25;
-        wasLive = live;
-        drawInfo(ctx, race, live, courseName, leader);
-        tv.info.tex.needsUpdate = true;
-      }
-      // 中継カメラ：先頭の馬を外ラチの外から望遠で追う（先頭が変わったら新しい先頭へ素早く振る）。
-      // レース前・タイトルではゴール前を見渡す
-      let desiredPos: THREE.Vector3;
-      let desiredLook: THREE.Vector3;
-      if (leader) {
-        // カメラは内馬場側（外ラチの外は植栽の帯で視界がふさがるため）。厩舎・ピットの札より高い所から
-        const fh = track.frameAt(leader.s, leader.lateral);
-        const fc = track.frameAt(leader.s - 6, half + 23);
-        desiredLook = new THREE.Vector3(fh.position.x + fh.dir.x * 3, topAt(fh.position.x, fh.position.z) + 1.6, fh.position.z + fh.dir.z * 3);
-        desiredPos = new THREE.Vector3(fc.position.x, Math.max(topAt(fc.position.x, fc.position.z), topAt(fh.position.x, fh.position.z)) + 12, fc.position.z);
-      } else {
-        idleT += dt;
-        const s = track.def.finishS - 20 + Math.sin(idleT * 0.08) * 30;
-        const fl = track.frameAt(s, 0);
-        const fc = track.frameAt(s - 25, -(half + 40));
-        desiredLook = new THREE.Vector3(fl.position.x, 1, fl.position.z);
-        desiredPos = new THREE.Vector3(fc.position.x, 14, fc.position.z);
-      }
-      const switched = leader !== lastLeader;
-      lastLeader = leader;
-      // 先頭が入れ替わった直後は速めに振る（それ以外はなめらかに）
-      const rate = switched ? 10 : 4;
-      const k = camInit ? 1 - Math.exp(-dt * rate) : 1;
-      camPos.lerp(desiredPos, k);
-      camLook.lerp(desiredLook, Math.min(1, k * 1.5));
-      camInit = true;
-      tv.cam.position.copy(camPos);
-      tv.cam.lookAt(camLook);
-
-      // 中継映像の描画：3 フレームに 1 回、スクリーンが画面に入っていて近い時だけ
-      frame++;
-      if (frame % 3 !== 0) return;
-      projScreen.multiplyMatrices(viewer.projectionMatrix, viewer.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(projScreen);
-      const near = viewer.position.distanceTo(tv.center) < 900;
-      if (!near || !frustum.intersectsSphere(screenSphere)) return;
-      const prevTarget = renderer.getRenderTarget();
-      const autoShadow = renderer.shadowMap.autoUpdate;
-      renderer.shadowMap.autoUpdate = false; // 影は本番の描画のものを使い回す
-      for (const o of tv.screens) o.visible = false; // 自分自身を映すと描画のループになる
-      const hidden = hideInVideo.filter((o) => o.visible);
-      for (const o of hidden) o.visible = false;
-      renderer.setRenderTarget(tv.rt);
-      renderer.render(scene, tv.cam);
-      renderer.setRenderTarget(prevTarget);
-      for (const o of hidden) o.visible = true;
-      for (const o of tv.screens) o.visible = true;
-      renderer.shadowMap.autoUpdate = autoShadow;
+      screen.update(dt, renderer, scene, viewer, race, live, hideInVideo);
     },
   };
 }

@@ -42,7 +42,8 @@ import { RUNNING_STYLES } from './data/runningStyles';
 import { formInfo, goingInfo, GOINGS, isGoing, randomGoing, rankOfScore, weatherOfGoing } from './data/aptitude';
 import { constructorOf, ENTRIES, fieldEntries, PLAYER_ENTRY_ID, teamsOf, type FieldSize } from './data/roster';
 import { buildScenery } from './scene/scenery';
-import { buildKyotoVenue, kyotoLayout, KYOTO_COURSE_ID, type KyotoVenue } from './scene/kyoto';
+import { VENUES } from './scene/venues';
+import type { Venue } from './scene/venue';
 import { Race } from './race/Race';
 import { TurfWear } from './race/TurfWear';
 import { RACE_CONFIG } from './race/raceConfig';
@@ -158,25 +159,25 @@ scene.add(lights.hemi, lights.sun, lights.sun.target);
 const track = new CourseTrack(COURSE);
 // ワールドの大きさはコースの形から決める（コースの外側に約 90m の余白）
 const ext = track.extent();
-// 京都は外ラチのすぐ外の植栽までと、スタンド側の施設の区画だけを地面にして、その外は描かない
-const IS_KYOTO = COURSE.id === KYOTO_COURSE_ID;
-const kyoto = IS_KYOTO ? kyotoLayout(track) : null;
-const margin = IS_KYOTO ? Math.ceil(COURSE.trackWidth / 2 + 16) : Math.ceil(COURSE.trackWidth / 2 + 90 / COURSE.metersPerBlock);
+// 作り込んだコース（京都・インテルラゴス）は、施設の範囲だけを地面にして、その外は描かない
+const venueDef = VENUES[COURSE.id] ?? null;
+const venueLayout = venueDef ? venueDef.layout(track) : null;
+const margin = venueLayout ? venueLayout.margin : Math.ceil(COURSE.trackWidth / 2 + 90 / COURSE.metersPerBlock);
 const WORLD_BOUNDS: WorldBounds = {
   minX: Math.floor(ext.minX) - margin,
   maxX: Math.ceil(ext.maxX) + margin,
   minZ: Math.floor(ext.minZ) - margin,
   maxZ: Math.ceil(ext.maxZ) + margin,
 };
-if (kyoto) {
-  for (const p of kyoto.footprint) {
+if (venueLayout) {
+  for (const p of venueLayout.footprint) {
     WORLD_BOUNDS.minX = Math.min(WORLD_BOUNDS.minX, Math.floor(p.x) - 6);
     WORLD_BOUNDS.maxX = Math.max(WORLD_BOUNDS.maxX, Math.ceil(p.x) + 6);
     WORLD_BOUNDS.minZ = Math.min(WORLD_BOUNDS.minZ, Math.floor(p.z) - 6);
     WORLD_BOUNDS.maxZ = Math.max(WORLD_BOUNDS.maxZ, Math.ceil(p.z) + 6);
   }
 }
-const world = buildCourseWorld(track, WORLD_BOUNDS, kyoto ? { outerGround: false, keep: kyoto.keep } : {});
+const world = buildCourseWorld(track, WORLD_BOUNDS, venueLayout ? { outerGround: false, keep: venueLayout.keep } : {});
 scene.add(world.group);
 scene.add(buildFences(track, world.topAt));
 scene.add(buildDistanceMarkers(track, world.topAt));
@@ -189,8 +190,9 @@ const coreScenery = (COURSE.scenery ?? []).filter((item) => CORE_SCENERY_KINDS.i
 if (coreScenery.length > 0) scene.add(buildScenery(track, world.topAt, WORLD_BOUNDS, coreScenery));
 const labels = buildLabels(track);
 scene.add(labels);
-// 京都競馬場の作り込み（池と弁天島・ターフビジョン・ウィナーズサークル・スタンド背面・敷地の植栽）
-const venue: KyotoVenue | null = kyoto ? buildKyotoVenue(track, world.topAt, kyoto) : null;
+// コースごとの作り込み（京都：池と弁天島・ターフビジョン・ウィナーズサークル・スタンド背面・植栽／
+// インテルラゴス：ターフビジョン・コース内外のスタンド・オレンジ系の街並み）
+const venue: Venue | null = venueDef && venueLayout ? venueDef.build(track, world.topAt, venueLayout) : null;
 if (venue) {
   scene.add(venue.group);
   venue.hideInVideo.push(labels);
