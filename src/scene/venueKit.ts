@@ -130,6 +130,10 @@ export class FadeUnit {
   step(target: number, dt: number) {
     let o = this.opacity + (target - this.opacity) * Math.min(1, dt * 8);
     if (Math.abs(target - o) < 0.01) o = target;
+    this.set(o);
+  }
+  /** すぐにこの不透明度にする（大型スクリーンの中継映像を描く間だけ透かす時など） */
+  set(o: number) {
     if (o === this.opacity) return;
     this.opacity = o;
     const fading = o < 0.99;

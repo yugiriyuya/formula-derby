@@ -6,6 +6,7 @@ import type { Venue, VenueLayout } from './venue';
 
 import { buildMonacoVenue, MONACO_COURSE_ID, monacoLayout } from './monaco';
 import { buildSpaVenue, SPA_COURSE_ID, spaLayout } from './spa';
+import { buildTokyoVenue, TOKYO_COURSE_ID, tokyoLayout } from './tokyo';
 import type { WorldBounds } from './courseWorld';
 
 type TopAt = (x: number, z: number) => number;
@@ -32,6 +33,10 @@ export const VENUES: Record<string, VenueDef> = {
   [SPA_COURSE_ID]: {
     layout: spaLayout,
     build: (track, topAt, _layout, bounds) => buildSpaVenue(track, topAt, bounds),
+  },
+  [TOKYO_COURSE_ID]: {
+    layout: tokyoLayout,
+    build: (track, topAt) => buildTokyoVenue(track, topAt),
   },
   [KAWASAKI_COURSE_ID]: {
     layout: kawasakiLayout,
