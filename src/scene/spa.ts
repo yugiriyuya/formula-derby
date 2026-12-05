@@ -74,13 +74,13 @@ function screenSpot(track: CourseTrack): number {
 
 // ---------------------------------------------------------------- 丘
 
-interface Hill {
+export interface Hill {
   /** 段（下から）：中心・向き・半分の幅と奥行き・上面の高さ */
   tiers: { x: number; z: number; rot: number; hw: number; hd: number; top: number }[];
 }
 
 /** 段々の丘（ブロックの世界に合わせて、少しずつ小さくなる箱を重ねる）。上の段ほど濃い緑 */
-function buildHills(
+export function buildHills(
   topAt: TopAt,
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
   occ: Occupancy,
@@ -140,7 +140,7 @@ function buildHills(
 }
 
 /** 丘の上の高さ（丘がなければ -Infinity） */
-function hillTopAt(hills: readonly Hill[], x: number, z: number): number {
+export function hillTopAt(hills: readonly Hill[], x: number, z: number): number {
   let top = -Infinity;
   for (const h of hills) {
     for (const t of h.tiers) {
@@ -160,7 +160,7 @@ function hillTopAt(hills: readonly Hill[], x: number, z: number): number {
  * 針葉樹（ときどき広葉樹）の森。コースから離れるほど背が高い。区画（CHUNK）ごとに 1 つのメッシュにまとめ、
  * カメラと馬の間に入った区画だけ透かす
  */
-function buildForest(
+export function buildForest(
   track: CourseTrack,
   topAt: TopAt,
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number },

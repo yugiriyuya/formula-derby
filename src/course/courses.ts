@@ -1,5 +1,6 @@
-import { BAKU, INTERLAGOS, MEXICO, MONACO, SPA } from './circuits';
+import { BAKU, INTERLAGOS, MONACO, SPA } from './circuits';
 import { KAWASAKI, KYOTO_OUTER, MOONEE_VALLEY, NAKAYAMA, TOKYO } from './racecourses';
+import { IWAKURA } from './originals';
 import type { CourseDefinition } from './types';
 
 /**
@@ -16,7 +17,8 @@ export const COURSES: readonly CourseDefinition[] = [
   KAWASAKI,
   BAKU,
   MOONEE_VALLEY,
-  MEXICO,
+  // 準備中だったメキシコの枠に、オリジナルコースの岩倉（メキシコの定義は circuits.ts に残してある）
+  IWAKURA,
 ];
 
 /**

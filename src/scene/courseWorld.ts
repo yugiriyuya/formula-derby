@@ -144,6 +144,15 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
     const half = track.halfWidthAt(s);
     const a = Math.abs(lateral);
     let flat = half + 1;
+    // 平らな地面を広げる区間（キャンパスなど）
+    // 区間の前後は平らな幅をゆるやかに狭めて、地面が段（断層）にならないようにする
+    for (const p of def.plateaus ?? []) {
+      const ramp = p.width * 0.6;
+      const before = track.diff(p.s0, s);
+      const after = track.diff(s, p.s1);
+      const out = Math.max(0, before, after);
+      if (out < ramp) flat = Math.max(flat, p.width * (1 - out / ramp));
+    }
     if (lateral > 0 && track.pitLateralAt(s) !== null) flat = Math.max(flat, Math.min(pitFlat, track.pitLateralAt(s)! + pit.width / 2 + 10));
     if (lateral < 0 && Math.abs(track.diff(s, stands.centerS)) <= stands.length / 2 + 4) flat = Math.max(flat, standsFlat);
     const k = a <= flat ? 1 : Math.max(0, 1 - (a - flat) / def.embankment);
@@ -235,7 +244,8 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
         continue;
       }
       if (t === Block.TurfA || t === Block.TurfB) {
-        turfCells.push({ ix, iz, height: h, shade: t === Block.TurfA ? 1 : def.surface === 'dirt' ? 0.93 : TURF_B_SHADE });
+        // 舗装路の見た目のコースは刈り込みの縞なし（ほんのわずかな明暗だけ）
+        turfCells.push({ ix, iz, height: h, shade: t === Block.TurfA ? 1 : def.roadLook ? 0.97 : def.surface === 'dirt' ? 0.93 : TURF_B_SHADE });
         ix++;
         continue;
       }
@@ -295,7 +305,9 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
     const mesh = b.build(material);
     if (mesh) group.add(mesh);
   }
-  const turf = new TurfSurface(turfCells, bounds, def.surface === 'dirt' ? tex.sand : tex.turfA, def.surface === 'dirt');
+  const turf = def.roadLook
+    ? new TurfSurface(turfCells, bounds, tex.asphalt, false, true)
+    : new TurfSurface(turfCells, bounds, def.surface === 'dirt' ? tex.sand : tex.turfA, def.surface === 'dirt');
   group.add(turf.mesh);
   // 敷地の外の地面（作り込んだコースでは少し暗くして、敷地との境目を引き締める）
   const outerMat = opts.outerShade !== undefined ? new THREE.MeshLambertMaterial({ map: tex.grassTop, color: new THREE.Color(opts.outerShade, opts.outerShade, opts.outerShade) }) : m.grassTop;

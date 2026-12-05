@@ -92,6 +92,13 @@ export interface CourseDefinition {
    * 省略時は制限なし
    */
   speedZones?: { s0: number; s1: number; speed: number }[];
+  /** 走路の見た目を舗装路（アスファルト）にする（見た目だけ。走りや馬場適性は surface のまま） */
+  roadLook?: boolean;
+  /**
+   * 路面と同じ高さの平らな地面を両脇に広げる区間（s はブロック、width は中心線からの幅）。
+   * 坂の途中のキャンパスなど、コースの脇の建物・グラウンドを路面の高さに置きたい所。省略時は法面だけ
+   */
+  plateaus?: { s0: number; s1: number; width: number }[];
   /** コースが持ち上がっている区間の法面の幅（ブロック） */
   embankment: number;
   /** 芝コースの端からラチ（柵）の中心までの距離（ブロック）。小さいほど馬がラチぎりぎりを走る */

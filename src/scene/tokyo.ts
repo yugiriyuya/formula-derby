@@ -3,7 +3,7 @@ import type { CourseTrack } from '../course/CourseTrack';
 import type { RaceHorse } from '../race/RaceHorse';
 import { TurfVisionScreen } from './turfVision';
 import type { Venue, VenueLayout } from './venue';
-import { Boxes, FadeUnit, meshesOf, obbOfObject, Occupancy, sightLines, type Obb } from './venueKit';
+import { boundOf, Boxes, FadeUnit, meshesOf, obbOfObject, Occupancy, sightLines, type Obb } from './venueKit';
 import { seededRandom } from './spectators';
 
 /**
@@ -22,9 +22,9 @@ export const TOKYO_COURSE_ID = 'tokyo';
 /** 外ラチの外の並木（芝の端からの距離、ブロック） */
 const TREE_ROWS = [5.5, 10];
 /** 街並みの帯（芝の端からの距離、ブロック）。この外の地面は描かない */
-const CITY_FROM = 16;
-const CITY_TO = 62;
-const KEEP_OUTSIDE = CITY_TO + 4;
+const CITY_FROM_DEFAULT = 16;
+const CITY_TO_DEFAULT = 62;
+const KEEP_OUTSIDE_DEFAULT = CITY_TO_DEFAULT + 4;
 /** スクリーン：スタンド中央の正面、厩舎（ピット）の裏 */
 const SCREEN = { lateral: 56, width: 72, height: 17, bottom: 8 };
 /** 調教コース：中心線から内側への距離（ブロック）。ウッドチップとダートの 2 本 */
@@ -42,9 +42,9 @@ const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 export function tokyoLayout(track: CourseTrack): VenueLayout {
   const half = track.def.trackWidth / 2;
   return {
-    margin: Math.ceil(half + KEEP_OUTSIDE + 2),
+    margin: Math.ceil(half + KEEP_OUTSIDE_DEFAULT + 2),
     footprint: [],
-    keep: (_s, lateral) => lateral > -(half + KEEP_OUTSIDE),
+    keep: (_s, lateral) => lateral > -(half + KEEP_OUTSIDE_DEFAULT),
   };
 }
 
@@ -302,15 +302,55 @@ const CITY_WALLS = [0xe8e4da, 0xd8d2c4, 0xc9c4ba, 0xf2efe8, 0xb8b4ac, 0xd6cbb6, 
 const HOUSE_ROOFS = [0x3c4652, 0x4d5864, 0x5a4a42, 0x2f5a6f, 0x6a4a3a];
 const GLASS = [0x2f3d4f, 0x3b4a5a, 0x28313c];
 
-/** 府中の街並み：手前は戸建て住宅（瓦・スレートの切妻屋根）、奥ほど集合住宅・中層ビル */
-function buildCity(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: number, z: number) => boolean): THREE.Group {
+/** 街並みの置き方（省略時は東京の府中の街並み） */
+export interface CityOptions {
+  /** 帯（芝の端からの距離、ブロック） */
+  from?: number;
+  to?: number;
+  /** 地面を描く範囲の端（建物はこれより手前） */
+  keep?: number;
+  /** -1 = コースの外側（省略時）、1 = 内側 */
+  side?: 1 | -1;
+  /** 建物を置く区間（s、ブロック）。省略時は 1 周 */
+  sOk?: (s: number) => boolean;
+  /** 透かせるように、この大きさの区画ごとに別のメッシュにする（省略時は 1 つのメッシュ） */
+  chunk?: number;
+  /** 乱数の種 */
+  seed?: number;
+  name?: string;
+}
+
+/**
+ * 日本の街並み：手前は戸建て住宅（瓦・スレートの切妻屋根）、奥ほど集合住宅・中層ビル。
+ * 東京（府中）のほか、岩倉の住宅街にも使う（opts）
+ */
+export function buildCity(
+  track: CourseTrack,
+  topAt: TopAt,
+  occ: Occupancy,
+  avoid: (x: number, z: number) => boolean,
+  opts: CityOptions = {},
+): { group: THREE.Group; faders: FadeUnit[] } {
+  const CITY_FROM = opts.from ?? CITY_FROM_DEFAULT;
+  const CITY_TO = opts.to ?? CITY_TO_DEFAULT;
+  const KEEP_OUTSIDE = opts.keep ?? KEEP_OUTSIDE_DEFAULT;
+  const sideSign = opts.side ?? -1;
   const half = track.def.trackWidth / 2;
-  const rand = seededRandom(1183);
-  const parts = new Boxes();
+  const rand = seededRandom(opts.seed ?? 1183);
+  const single = new Boxes();
+  const chunks = new Map<string, { boxes: Boxes; obbs: Obb[] }>();
+  let parts = single;
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rand() * a.length)];
   const building = (cx: number, cz: number, rot: number, base: number, kind: 'house' | 'apartment' | 'office', w: number, d: number) => {
     const c = Math.cos(rot);
     const s = Math.sin(rot);
+    if (opts.chunk) {
+      const key = `${Math.floor(cx / opts.chunk)},${Math.floor(cz / opts.chunk)}`;
+      let ch = chunks.get(key);
+      if (!ch) chunks.set(key, (ch = { boxes: new Boxes(), obbs: [] }));
+      parts = ch.boxes;
+      ch.obbs.push({ x: cx, z: cz, rot, hw: w / 2 + 0.6, hd: d / 2 + 1, y0: base - 1, y1: base + (kind === 'house' ? 9 : kind === 'apartment' ? 22 : 38) });
+    }
     const at = (ox: number, oy: number, oz: number, bw: number, bh: number, bd: number, color: number, tiltX = 0) =>
       parts.add(cx + ox * c + oz * s, base + oy + bh / 2, cz - ox * s + oz * c, bw, bh, bd, rot, color, tiltX);
     const wall = pick(CITY_WALLS);
@@ -336,9 +376,10 @@ function buildCity(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: 
     }
   };
   const tryPlace = (s: number, lat: number, kind: 'house' | 'apartment' | 'office', w: number, d: number) => {
+    if (opts.sOk && !opts.sOk(track.wrap(s))) return;
     const f = track.frameAt(s, lat);
-    // ローカル +z がコースの方
-    const rot = Math.atan2(-f.dir.z, f.dir.x) + (track.side === 1 ? 0 : Math.PI);
+    // ローカル +z がコースの方（内側に置く時は半回転）
+    const rot = Math.atan2(-f.dir.z, f.dir.x) + (track.side === 1 ? 0 : Math.PI) + (sideSign === 1 ? Math.PI : 0);
     const c = Math.cos(rot);
     const sn = Math.sin(rot);
     let base = Infinity;
@@ -346,7 +387,8 @@ function buildCity(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: 
       const x = f.position.x + u * w * c + v * d * sn;
       const z = f.position.z - u * w * sn + v * d * c;
       const p = track.project(x, z);
-      if (p.lateral > -(half + CITY_FROM - 1) || p.lateral < -(half + KEEP_OUTSIDE - 1) || avoid(x, z)) return;
+      const away = p.lateral * sideSign; // コースから離れる向きの横位置
+      if (away < half + CITY_FROM - 1 || away > half + KEEP_OUTSIDE - 1 || avoid(x, z)) return;
       base = Math.min(base, topAt(x, z));
     }
     if (!occ.free(f.position.x, f.position.z, rot, w, d, 0.8)) return;
@@ -366,7 +408,7 @@ function buildCity(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: 
       const w = kind === 'house' ? 6 + rand() * 3 : kind === 'apartment' ? 12 + rand() * 6 : 12 + rand() * 6;
       const maxD = row.to - row.from;
       const d = Math.min(maxD, kind === 'house' ? 6 + rand() * 2 : 9 + rand() * 4);
-      const lat = -(half + row.from + d / 2 + rand() * Math.max(0, maxD - d));
+      const lat = sideSign * (half + row.from + d / 2 + rand() * Math.max(0, maxD - d));
       tryPlace(s, lat, kind, w, d);
       s += (w + 1.5 + rand() * 2) / Math.max(0.3, 1 - track.curvatureAt(s) * lat);
     }
@@ -376,13 +418,20 @@ function buildCity(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: 
     const kind = rand() < 0.65 ? 'house' : 'apartment';
     const w = kind === 'house' ? 5 + rand() * 3 : 9 + rand() * 5;
     const d = kind === 'house' ? 5 + rand() * 2 : 8 + rand() * 3;
-    tryPlace(s, -(half + CITY_FROM + d / 2 + rand() * (CITY_TO - CITY_FROM - d)), kind, w, d);
+    tryPlace(s, sideSign * (half + CITY_FROM + d / 2 + rand() * (CITY_TO - CITY_FROM - d)), kind, w, d);
   }
   const g = new THREE.Group();
-  g.name = 'tokyo-city';
-  const m = parts.build();
+  g.name = opts.name ?? 'tokyo-city';
+  const faders: FadeUnit[] = [];
+  const m = single.build();
   if (m) g.add(m);
-  return g;
+  for (const ch of chunks.values()) {
+    const mesh = ch.boxes.build(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    if (!mesh) continue;
+    g.add(mesh);
+    faders.push(new FadeUnit([mesh], ch.obbs, boundOf(ch.obbs)));
+  }
+  return { group: g, faders };
 }
 
 // ---------------------------------------------------------------- まとめ
@@ -422,7 +471,7 @@ export function buildTokyoVenue(track: CourseTrack, topAt: TopAt): Venue {
     return Math.abs(track.diff(p.s, track.def.finishS)) < 30 && p.lateral < 0 && -p.lateral < half + 30;
   };
   group.add(buildTreeBelt(track, topAt, occ, avoid));
-  group.add(buildCity(track, topAt, occ, avoid));
+  group.add(buildCity(track, topAt, occ, avoid).group);
 
   // 透かし：大ケヤキ・スクリーン・厩舎の建物（カメラと馬群の間に入った物だけ）
   const screenFader = new FadeUnit(meshesOf(screen.group), [obbOfObject(screen.group)]);

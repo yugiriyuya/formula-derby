@@ -43,7 +43,7 @@ const QUAY = 13;
 const SCREEN_BUILDING = { front: 54, depth: 16, width: 100, height: 38 };
 const SCREEN = { width: 72, height: 17, bottom: 9 };
 /** トンネルの高さ（路面から屋根の下まで、ブロック） */
-const TUNNEL_H = 6;
+export const TUNNEL_H = 6;
 /** 水面の高さ（地面を描かない所の下に見える） */
 const WATER_Y = -0.6;
 /** 鳥瞰カメラのおよその高さ（外周の建物の屋上がコースにかぶらないように） */
@@ -84,7 +84,7 @@ export function monacoLayout(track: CourseTrack): VenueLayout {
 
 // ---------------------------------------------------------------- トンネル
 
-interface Tunnel {
+export interface Tunnel {
   group: THREE.Group;
   /** s がトンネルの中か（前後 pad ブロックの余裕つき） */
   contains(s: number, pad?: number): boolean;
@@ -97,10 +97,11 @@ interface Tunnel {
   addFading(meshes: THREE.Mesh[]): void;
 }
 
-function buildTunnel(track: CourseTrack, topAt: TopAt): Tunnel {
+/** トンネル（屋根・壁・照明）。range は区間（m）。岩倉の狐坂のトンネルにも使う */
+export function buildTunnel(track: CourseTrack, topAt: TopAt, range: readonly number[] = ZONE.tunnel): Tunnel {
   const mpb = track.def.metersPerBlock;
-  const s0 = ZONE.tunnel[0] / mpb;
-  const s1 = ZONE.tunnel[1] / mpb;
+  const s0 = range[0] / mpb;
+  const s1 = range[1] / mpb;
   const walls = new Boxes();
   const roof = new Boxes();
   const lamps = new Boxes();

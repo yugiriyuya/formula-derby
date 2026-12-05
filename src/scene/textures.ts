@@ -71,6 +71,8 @@ export function createBlockTextures() {
     // 芝コース（刈り込みの縞の明暗と荒れによる色の変化は turfSurface のシェーダーで付ける）
     turfA: noise([104, 190, 64], 18, 13),
     stone: noise([150, 150, 150], 30, 23),
+    // 舗装路（アスファルト）の走路
+    asphalt: noise([96, 98, 102], 16, 41),
     white: noise([238, 238, 238], 10, 29),
   };
 }
