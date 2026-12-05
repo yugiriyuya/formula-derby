@@ -3377,3 +3377,7 @@ body.practice-done #center-msg {
 #race-hud .row.pb .k {
   white-space: nowrap;
 }
+/* スクリーンのないコースではビジョン視点のボタンを出さない */
+#spectator-panel button[hidden] {
+  display: none;
+}

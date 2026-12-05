@@ -42,6 +42,7 @@ import { RUNNING_STYLES } from './data/runningStyles';
 import { formInfo, goingInfo, GOINGS, isGoing, randomGoing, rankOfScore, weatherOfGoing } from './data/aptitude';
 import { constructorOf, ENTRIES, fieldEntries, PLAYER_ENTRY_ID, teamsOf, type FieldSize } from './data/roster';
 import { buildScenery } from './scene/scenery';
+import { buildKyotoVenue, kyotoLayout, KYOTO_COURSE_ID, type KyotoVenue } from './scene/kyoto';
 import { Race } from './race/Race';
 import { TurfWear } from './race/TurfWear';
 import { RACE_CONFIG } from './race/raceConfig';
@@ -157,14 +158,25 @@ scene.add(lights.hemi, lights.sun, lights.sun.target);
 const track = new CourseTrack(COURSE);
 // ワールドの大きさはコースの形から決める（コースの外側に約 90m の余白）
 const ext = track.extent();
-const margin = Math.ceil(COURSE.trackWidth / 2 + 90 / COURSE.metersPerBlock);
+// 京都は外ラチのすぐ外の植栽までと、スタンド側の施設の区画だけを地面にして、その外は描かない
+const IS_KYOTO = COURSE.id === KYOTO_COURSE_ID;
+const kyoto = IS_KYOTO ? kyotoLayout(track) : null;
+const margin = IS_KYOTO ? Math.ceil(COURSE.trackWidth / 2 + 16) : Math.ceil(COURSE.trackWidth / 2 + 90 / COURSE.metersPerBlock);
 const WORLD_BOUNDS: WorldBounds = {
   minX: Math.floor(ext.minX) - margin,
   maxX: Math.ceil(ext.maxX) + margin,
   minZ: Math.floor(ext.minZ) - margin,
   maxZ: Math.ceil(ext.maxZ) + margin,
 };
-const world = buildCourseWorld(track, WORLD_BOUNDS);
+if (kyoto) {
+  for (const p of kyoto.footprint) {
+    WORLD_BOUNDS.minX = Math.min(WORLD_BOUNDS.minX, Math.floor(p.x) - 6);
+    WORLD_BOUNDS.maxX = Math.max(WORLD_BOUNDS.maxX, Math.ceil(p.x) + 6);
+    WORLD_BOUNDS.minZ = Math.min(WORLD_BOUNDS.minZ, Math.floor(p.z) - 6);
+    WORLD_BOUNDS.maxZ = Math.max(WORLD_BOUNDS.maxZ, Math.ceil(p.z) + 6);
+  }
+}
+const world = buildCourseWorld(track, WORLD_BOUNDS, kyoto ? { outerGround: false, keep: kyoto.keep } : {});
 scene.add(world.group);
 scene.add(buildFences(track, world.topAt));
 scene.add(buildDistanceMarkers(track, world.topAt));
@@ -177,6 +189,12 @@ const coreScenery = (COURSE.scenery ?? []).filter((item) => CORE_SCENERY_KINDS.i
 if (coreScenery.length > 0) scene.add(buildScenery(track, world.topAt, WORLD_BOUNDS, coreScenery));
 const labels = buildLabels(track);
 scene.add(labels);
+// 京都競馬場の作り込み（池と弁天島・ターフビジョン・ウィナーズサークル・スタンド背面・敷地の植栽）
+const venue: KyotoVenue | null = kyoto ? buildKyotoVenue(track, world.topAt, kyoto) : null;
+if (venue) {
+  scene.add(venue.group);
+  venue.hideInVideo.push(labels);
+}
 
 const clouds = createClouds(30, 1800, 520);
 scene.add(clouds.group);
@@ -308,6 +326,9 @@ document.querySelector<HTMLButtonElement>('[data-view="hill"]')!.textContent = `
 const previewButtons = document.querySelectorAll<HTMLButtonElement>('[data-preview]');
 const followButton = document.querySelector<HTMLButtonElement>('[data-follow]')!;
 const camButtons = document.querySelectorAll<HTMLButtonElement>('[data-cam]');
+// ビジョン視点（スタンドから大型スクリーンを見る）はスクリーンのあるコースだけ
+rig.visionTarget = venue ? venue.screenCenter.clone() : null;
+document.querySelector<HTMLButtonElement>('[data-cam="vision"]')!.hidden = !venue;
 const speedButtons = document.querySelectorAll<HTMLButtonElement>('[data-speed]');
 const focusLabel = document.getElementById('sp-focus')!;
 let labelsOn = true;
@@ -384,7 +405,9 @@ const applyModeUi = (mode: 'race' | 'spectate') => {
   document.body.dataset.mode = mode;
   rig.followEnabled = true;
   // シンプルレース（自分で騎乗）は後方⇔騎手だけ。観戦モードは中継俯瞰・スタンド・鳥瞰も
-  rig.followStyles = mode === 'race' ? ['chase', 'jockey'] : ['chase', 'jockey', 'broadcast', 'stand', 'topdown'];
+  // 大型スクリーンのあるコース（京都）は、スタンドからスクリーンを見る「ビジョン」視点も
+  rig.followStyles =
+    mode === 'race' ? ['chase', 'jockey'] : ['chase', 'jockey', 'broadcast', 'stand', ...(venue ? (['vision'] as const) : []), 'topdown'];
 };
 
 /** コース下見：レースは止めたまま、コースを自由に眺める（視点切替・プレビュー走行・ラベル） */
@@ -1602,6 +1625,7 @@ renderer.setAnimationLoop((time) => {
     clouds.update(dt);
     weatherView.update(dt, camera);
     lights.follow(controls.target);
+    venue?.update(dt, renderer, scene, camera, race, true);
     renderer.render(scene, camera);
     hideBootCover();
     return;
@@ -1721,6 +1745,7 @@ renderer.setAnimationLoop((time) => {
   // 注目している馬がスリップストリーム中なら、画面の縁に風切りエフェクト（追従・騎手視点の時）
   const slipFx = racing && cameraMode === 'follow' && rig.followStyle !== 'broadcast' && race.focus.slipstream > 0.5;
   document.body.classList.toggle('slipstream', slipFx);
+  venue?.update(dt, renderer, scene, camera, race, racing);
   renderer.render(scene, camera);
   hideBootCover();
 });

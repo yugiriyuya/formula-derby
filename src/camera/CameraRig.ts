@@ -9,7 +9,8 @@ export type ViewId = 'overview' | 'hill' | 'pit' | 'finish';
 export type CameraMode = 'orbit' | 'transition' | 'preview' | 'follow' | 'manual';
 /** chase = 後方視点（三人称）, jockey = 騎手視点（一人称）, broadcast = 中継俯瞰視点 */
 /** stand = スタンドからの観戦（固定位置から馬を追ってズーム）, topdown = コース全体を真上から見下ろす鳥瞰 */
-export type FollowStyle = 'chase' | 'jockey' | 'broadcast' | 'stand' | 'topdown';
+/** vision = スタンドの上段から大型スクリーン（ターフビジョン）と手前のコース・馬群を見渡す（スクリーンのあるコースだけ） */
+export type FollowStyle = 'chase' | 'jockey' | 'broadcast' | 'stand' | 'topdown' | 'vision';
 
 export const FOLLOW_STYLE_LABEL: Record<FollowStyle, string> = {
   chase: '後方視点',
@@ -17,6 +18,7 @@ export const FOLLOW_STYLE_LABEL: Record<FollowStyle, string> = {
   broadcast: '中継俯瞰',
   stand: 'スタンド',
   topdown: '鳥瞰',
+  vision: 'ビジョン',
 };
 
 /** 追従対象の情報 */
@@ -93,6 +95,9 @@ const BOB_CHASE = 0.05;
 const BOB_JOCKEY = 0.07;
 /** 別の視点から追従に切り替える時の補間時間 */
 const ENTER_BLEND_SECONDS = 0.8;
+/** ビジョン視点：スタンドの何段目から見るか（14 段の上の方）と視野角 */
+const VISION_TIER = 12;
+const VISION_FOV = 40;
 /** 中継俯瞰：内馬場側・後ろ・上から（m）。ゆっくりパンしながら馬群とコースを広く映す */
 const BROADCAST_SIDE_M = 60;
 const BROADCAST_BACK_M = 25;
@@ -137,6 +142,8 @@ export class CameraRig {
   followEnabled = true;
   /** C キーで切り替える視点の順番（シンプルレースは後方⇔騎手、観戦モードは中継俯瞰も） */
   followStyles: FollowStyle[] = ['chase', 'jockey'];
+  /** 大型スクリーンの画面の中心（ビジョン視点で見る所）。スクリーンのないコースは null（ビジョン視点はスタンド視点と同じ） */
+  visionTarget: THREE.Vector3 | null = null;
 
   /** モード・追従スタイルが変わった時に呼ばれる */
   onModeChange?: (mode: CameraMode, viaPit: boolean) => void;
@@ -350,9 +357,8 @@ export class CameraRig {
    * スタンド中段の観客席（14 段の 7 段目・スタンド中央）に座った観客の目の高さ。
    * 段の寸法は structures.ts の buildStands と同じ（段の奥行き 2・高さ 0.8 + 段 × 1.2 ブロック）
    */
-  private standEye(): THREE.Vector3 {
+  private standEye(tier = STAND_CAMERA_TIER): THREE.Vector3 {
     const st = this.track.def.stands;
-    const tier = STAND_CAMERA_TIER;
     const p = this.track.frameAt(st.centerS, -(st.offset + tier * 2 + 1)).position;
     p.y = this.track.elevationAt(st.centerS) + 0.8 + tier * 1.2 + 2.2;
     return p;
@@ -378,7 +384,26 @@ export class CameraRig {
       this.broadcastOff.copy(this.camera.position).sub(a.position);
       this.broadcastLookOff.copy(this.followLook).sub(a.position);
     }
-    if (this.followStyle === 'stand') {
+    if (this.followStyle === 'vision' && this.visionTarget) {
+      // ビジョン視点：スタンド上段の中央から大型スクリーンを正面に見る。注目している馬が近い（ホームストレッチ）時は
+      // 少しだけ馬の方へ振って、スクリーンと手前のコース・馬群が両方入るようにする
+      const eye = this.standEye(VISION_TIER);
+      const screen = this.visionTarget.clone().setY(this.visionTarget.y - 8);
+      const horse = a.position.clone().setY(a.position.y + 1.2);
+      const w = 0.25 * clamp01(1 - horse.distanceTo(screen) / 260);
+      const target = screen.lerp(horse, w);
+      if (this.followFresh || switched) this.followLook.copy(target);
+      else this.followLook.lerp(target, 1 - Math.exp(-dt * 2));
+      const look = this.followLook.clone();
+      const pos = eye.clone();
+      this.blendEnter(dt, pos, look);
+      this.camera.position.copy(pos);
+      this.camera.lookAt(look);
+      this.controls.target.copy(look);
+      this.followFresh = false;
+      return VISION_FOV;
+    }
+    if (this.followStyle === 'stand' || this.followStyle === 'vision') {
       // スタンドから：位置は固定、注目している馬を首を振って追い、遠い時はズームで寄る
       const eye = this.standEye();
       const target = a.position.clone().setY(a.position.y + 1.2);

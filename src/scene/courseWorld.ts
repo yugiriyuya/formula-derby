@@ -11,6 +11,8 @@ export enum Block {
   Stone,
   /** インフィールドの舗装（スタンド前やピットの石畳より明るいグレー） */
   Concrete,
+  /** 敷地の外：地面を描かない（周りのマスの側面が見える） */
+  None,
 }
 
 export interface WorldBounds {
@@ -110,7 +112,16 @@ function buildOuterGround(b: WorldBounds, material: THREE.Material): THREE.Mesh 
  *  - 上面：同じ種類・高さで x 方向に並ぶブロックを 1 枚にまとめる
  *  - 側面：隣より高い所だけ（上 1 段は草の側面、その下は土）
  */
-export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): CourseWorld {
+export interface CourseWorldOptions {
+  /** 敷地の外の地面の明るさ（1 = 敷地と同じ） */
+  outerShade?: number;
+  /** ワールドの外に地平線まで地面を広げるか（省略時は広げる） */
+  outerGround?: boolean;
+  /** 地面を描くマスか（false のマスは空白。省略時は全部描く） */
+  keep?: (s: number, lateral: number, x: number, z: number) => boolean;
+}
+
+export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: CourseWorldOptions = {}): CourseWorld {
   const def = track.def;
   const half = def.trackWidth / 2;
   const pit = def.pitLane;
@@ -157,6 +168,11 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
     for (let ix = 0; ix < width; ix++) {
       const { s, lateral } = track.project(bounds.minX + ix + 0.5, bounds.minZ + iz + 0.5);
       const i = iz * width + ix;
+      if (opts.keep && !opts.keep(s, lateral, bounds.minX + ix + 0.5, bounds.minZ + iz + 0.5)) {
+        heights[i] = BASE_DEPTH;
+        types[i] = Block.None;
+        continue;
+      }
       heights[i] = heightOf(s, lateral);
       types[i] = classify(s, lateral);
     }
@@ -183,6 +199,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
     [Block.Finish]: m.white,
     [Block.Stone]: m.stone,
     [Block.Concrete]: m.concrete,
+    [Block.None]: m.grassTop, // 描かない
   };
   const sideMat = (b: Block) => (b === Block.Stone ? m.stone : b === Block.Concrete ? m.concrete : m.grassSide);
 
@@ -204,6 +221,10 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
       const i = iz * width + ix;
       const t = types[i];
       const h = heights[i];
+      if (t === Block.None) {
+        ix++;
+        continue;
+      }
       if (t === Block.TurfA || t === Block.TurfB) {
         turfCells.push({ ix, iz, height: h, shade: t === Block.TurfA ? 1 : def.surface === 'dirt' ? 0.93 : TURF_B_SHADE });
         ix++;
@@ -267,7 +288,9 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds): Cours
   }
   const turf = new TurfSurface(turfCells, bounds, def.surface === 'dirt' ? tex.sand : tex.turfA, def.surface === 'dirt');
   group.add(turf.mesh);
-  group.add(buildOuterGround(bounds, m.grassTop));
+  // 敷地の外の地面（作り込んだコースでは少し暗くして、敷地との境目を引き締める）
+  const outerMat = opts.outerShade !== undefined ? new THREE.MeshLambertMaterial({ map: tex.grassTop, color: new THREE.Color(opts.outerShade, opts.outerShade, opts.outerShade) }) : m.grassTop;
+  if (opts.outerGround !== false) group.add(buildOuterGround(bounds, outerMat));
 
   return {
     group,
