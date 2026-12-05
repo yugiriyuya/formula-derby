@@ -57,7 +57,7 @@ export function interlagosLayout(track: CourseTrack): VenueLayout {
 
 // ---------------------------------------------------------------- スタンド（コースの内外の空き地）
 
-interface StandSpot {
+export interface StandSpot {
   s: number;
   /** +1 = 内側、-1 = 外側 */
   side: 1 | -1;
@@ -68,16 +68,32 @@ interface StandSpot {
  * スタンドを置ける所を探す：長方形（長さ × 奥行き）のどの点も、いちばん近いコースから芝の端 + 8 ブロック以上離れ、
  * 同じ側にあり、ピット・メインスタンド・スクリーンの近くでなく、地面の高さがほぼそろっている所
  */
-function findStandSpots(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid: (x: number, z: number) => boolean): StandSpot[] {
+export function findStandSpots(
+  track: CourseTrack,
+  topAt: TopAt,
+  occ: Occupancy,
+  avoid: (x: number, z: number) => boolean,
+  /** 内側・外側に置く最大の数 */
+  counts: { inside: number; outside: number } = { inside: 6, outside: 5 },
+  /**
+   * maxSlope：長方形の中の地面の高低差の上限（ブロック。超える所には置かない）
+   * minGap：同じ側のスタンドどうしを s で離す距離（ブロック。0 なら詰めて置く）
+   * lengths：試すスタンドの長さ（長い順）
+   */
+  opts: { maxSlope?: number; minGap?: number; lengths?: number[] } = {},
+): StandSpot[] {
+  const maxSlope = opts.maxSlope ?? 1.5;
+  const minGap = opts.minGap ?? 0;
   const half = track.def.trackWidth / 2;
   const pit = track.def.pitLane;
   const depth = STAND_TIERS * TIER_DEPTH + 2;
   const spots: StandSpot[] = [];
-  const limit = { 1: 6, [-1]: 5 } as Record<number, number>;
-  for (const length of [64, 44]) {
+  const limit = { 1: counts.inside, [-1]: counts.outside } as Record<number, number>;
+  for (const length of opts.lengths ?? [64, 44]) {
     for (const side of [1, -1] as const) {
       for (let s = 0; s < track.length; s += 6) {
         if (spots.filter((p) => p.side === side).length >= limit[side]) break;
+        if (minGap > 0 && spots.some((p) => p.side === side && Math.abs(track.diff(p.s, s)) < minGap)) continue;
         const f = track.frameAt(s, 0);
         // 長方形の点（ローカル：u = 進行方向、v = コースから離れる向きの距離）
         let ok = true;
@@ -96,7 +112,7 @@ function findStandSpots(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid:
               const y = topAt(x, z);
               lo = Math.min(lo, y);
               hi = Math.max(hi, y);
-              if (hi - lo > 1.5) ok = false;
+              if (hi - lo > maxSlope) ok = false;
             }
           }
         }
@@ -113,7 +129,14 @@ function findStandSpots(track: CourseTrack, topAt: TopAt, occ: Occupancy, avoid:
 }
 
 /** 段々の観戦席（観客入り）。コースの方を向く。座席は緑・黄・青（ブラジルの色） */
-function buildStand(track: CourseTrack, topAt: TopAt, spot: StandSpot, seed: number): THREE.Group {
+export function buildStand(
+  track: CourseTrack,
+  topAt: TopAt,
+  spot: StandSpot,
+  seed: number,
+  /** 座席の色（2 段ずつ。省略時は緑・黄・青＝ブラジルの色） */
+  seatPalette: number[] = [0x1f9a4a, 0xf2c230, 0x2457b8],
+): THREE.Group {
   const half = track.def.trackWidth / 2;
   const lateral = spot.side * (half + STAND_GAP);
   // 段の足元：長方形の中でいちばん高い地面（埋もれないように）
@@ -132,7 +155,7 @@ function buildStand(track: CourseTrack, topAt: TopAt, spot: StandSpot, seed: num
   const away = -toward;
   const L = spot.length;
   const concrete = lambert(0xc9c5bd);
-  const seatColors = [lambert(0x1f9a4a), lambert(0xf2c230), lambert(0x2457b8)];
+  const seatColors = seatPalette.map(lambert);
   for (let k = 0; k < STAND_TIERS; k++) {
     const h = 0.8 + k * TIER_RISE;
     const tier = box(L, h, TIER_DEPTH, k === 0 ? concrete : seatColors[Math.floor(k / 2) % seatColors.length]);
@@ -140,6 +163,8 @@ function buildStand(track: CourseTrack, topAt: TopAt, spot: StandSpot, seed: num
     g.add(tier);
   }
   const depth = STAND_TIERS * TIER_DEPTH;
+  // 土台（斜面に置いた時に、低い側の地面との間に隙間が見えないように。平らな所では地面に隠れる）
+  put(g, box(L + 1, 4, depth + 2, concrete), 0, -4, away * (depth / 2));
   const backH = 0.8 + STAND_TIERS * TIER_RISE + 1.6;
   put(g, box(L, backH, 1, concrete), 0, 0, away * (depth + 0.5));
   // 片持ちの屋根（後ろの柱から前へ）。低めにして中継カメラの視界にかからないように

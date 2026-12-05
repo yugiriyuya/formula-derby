@@ -3,7 +3,7 @@ import type { CourseTrack } from '../course/CourseTrack';
 import type { RaceHorse } from '../race/RaceHorse';
 import { facingGroup, TurfVisionScreen } from './turfVision';
 import type { Venue, VenueLayout } from './venue';
-import { Boxes, Occupancy } from './venueKit';
+import { Boxes, FadeUnit, meshesOf, Occupancy, type Obb } from './venueKit';
 import { seededRandom } from './spectators';
 import { rippleNormalMap } from './kyoto';
 
@@ -189,93 +189,6 @@ function palm(b: Boxes, leaves: Boxes, x: number, y: number, z: number, k: numbe
     leaves.add(x + Math.cos(a) * 1.4 * k, y + h - 0.2, z - Math.sin(a) * 1.4 * k, 3.2 * k, 0.25, 0.9 * k, a, i % 2 ? 0x3f8f3a : 0x4fa04a, 0, -0.35);
   }
 }
-
-// ---------------------------------------------------------------- 視線をふさぐ建物の透かし
-
-/** 建物の範囲（向き付きの箱）。中心 (x, z)・向き rot（ローカル +x の方向）・半分の幅 hw / 奥行き hd・高さ y0〜y1 */
-interface Obb {
-  x: number;
-  z: number;
-  rot: number;
-  hw: number;
-  hd: number;
-  y0: number;
-  y1: number;
-}
-
-/** 線分 a→b が箱を通るか（箱のローカル座標に直して、3 軸のスラブで判定） */
-function segmentHitsObb(a: THREE.Vector3, b: THREE.Vector3, o: Obb): boolean {
-  const c = Math.cos(o.rot);
-  const s = Math.sin(o.rot);
-  const local = (p: THREE.Vector3) => {
-    const dx = p.x - o.x;
-    const dz = p.z - o.z;
-    return [dx * c - dz * s, p.y, dx * s + dz * c];
-  };
-  const pa = local(a);
-  const pb = local(b);
-  const lo = [-o.hw, o.y0, -o.hd];
-  const hi = [o.hw, o.y1, o.hd];
-  let t0 = 0;
-  let t1 = 1;
-  for (let i = 0; i < 3; i++) {
-    const d = pb[i] - pa[i];
-    if (Math.abs(d) < 1e-9) {
-      if (pa[i] < lo[i] || pa[i] > hi[i]) return false;
-      continue;
-    }
-    let ta = (lo[i] - pa[i]) / d;
-    let tb = (hi[i] - pa[i]) / d;
-    if (ta > tb) [ta, tb] = [tb, ta];
-    t0 = Math.max(t0, ta);
-    t1 = Math.min(t1, tb);
-    if (t0 > t1) return false;
-  }
-  return true;
-}
-
-/**
- * 透かせる建物 1 棟分（トンネルと同じ仕組み）：カメラから馬への視線が箱を通る間だけ半透明にし、影も落とさない
- */
-class FadeUnit {
-  opacity = 1;
-  private readonly materials: THREE.Material[] = [];
-  constructor(
-    private readonly meshes: THREE.Mesh[],
-    readonly boxes: Obb[],
-  ) {
-    for (const m of meshes) {
-      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) if (!this.materials.includes(mat)) this.materials.push(mat);
-    }
-  }
-  /** 視線（a→b のどれか）が箱を通るか */
-  blocks(segments: [THREE.Vector3, THREE.Vector3][]) {
-    return segments.some(([a, b]) => this.boxes.some((o) => segmentHitsObb(a, b, o)));
-  }
-  step(target: number, dt: number) {
-    let o = this.opacity + (target - this.opacity) * Math.min(1, dt * 8);
-    if (Math.abs(target - o) < 0.01) o = target;
-    if (o === this.opacity) return;
-    this.opacity = o;
-    const fading = o < 0.99;
-    for (const m of this.materials) {
-      if (m.transparent !== fading) {
-        m.transparent = fading;
-        m.needsUpdate = true;
-      }
-      m.opacity = o;
-      m.depthWrite = !fading;
-    }
-    for (const m of this.meshes) m.castShadow = o > 0.6;
-  }
-}
-
-/** グループの中のメッシュを全部集める */
-const meshesOf = (...roots: THREE.Object3D[]) => {
-  const out: THREE.Mesh[] = [];
-  for (const r of roots) r.traverse((o) => (o as THREE.Mesh).isMesh && out.push(o as THREE.Mesh));
-  return out;
-};
 
 function buildTown(
   track: CourseTrack,
