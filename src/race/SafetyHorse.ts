@@ -103,7 +103,7 @@ export class SafetyHorse {
     const prevLat = this.lateral;
     const pitPath = track.pitLateralAt(this.s);
     const inExitRamp = pitPath !== null && track.pitOffset(this.s) >= track.pitOffset(pit.exitStart);
-    let target = track.def.trackWidth / 2 - 3 / mpb;
+    let target = track.halfWidthAt(this.s) - 3 / mpb;
     if (this.state === 'pitIn' && pitPath !== null) target = pitPath;
     else if (this.state === 'leading' && inExitRamp && this.led < 80 / mpb) target = pitPath;
     this.lateral = approach(this.lateral, target, (6 / mpb) * dt);

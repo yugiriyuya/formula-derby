@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { CourseTrack } from '../course/CourseTrack';
 
 interface RailSpec {
-  lateral: number;
+  /** s 地点の柵の横位置（道幅が場所で変わるコースに合わせる） */
+  lateral: (s: number) => number;
   /** true を返した s では柵を切る（ピット出入口など） */
   skip?: (s: number) => boolean;
 }
@@ -13,12 +14,11 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 /** 白いラチ（柵）。支柱とレールを InstancedMesh でまとめて描画する。 */
 export function buildFences(track: CourseTrack, topAt: (x: number, z: number) => number): THREE.Group {
-  // ラチの位置は落馬判定（Race）と同じ track.railLateral を使う
-  const rail = track.railLateral;
+  // ラチの位置は落馬判定（Race）と同じ track.railLateralAt を使う
   const rails: RailSpec[] = [
-    { lateral: -rail }, // 外ラチ
+    { lateral: (s) => -track.railLateralAt(s) }, // 外ラチ
     // 内ラチ。ピットレーンが横切る区間は開ける
-    { lateral: rail, skip: (s) => track.innerRailOpenAt(s) },
+    { lateral: (s) => track.railLateralAt(s), skip: (s) => track.innerRailOpenAt(s) },
   ];
 
   const posts: THREE.Matrix4[] = [];
@@ -34,7 +34,7 @@ export function buildFences(track: CourseTrack, topAt: (x: number, z: number) =>
         prev = null;
         continue;
       }
-      const p = track.frameAt(s, rail.lateral).position;
+      const p = track.frameAt(s, rail.lateral(s)).position;
       p.y = topAt(p.x, p.z);
       if (i < n) {
         posts.push(new THREE.Matrix4().makeTranslation(p.x, p.y + RAIL_HEIGHT / 2, p.z));

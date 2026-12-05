@@ -82,6 +82,16 @@ export interface CourseDefinition {
   segments: Segment[];
   /** 芝コースの幅（ブロック） */
   trackWidth: number;
+  /**
+   * 場所ごとの幅（ブロック）。[s, 幅] を s の順に並べ、間は直線で補間する（1 周でつながる）。
+   * 省略時はどこも trackWidth。trackWidth はいちばん広い所（ホームストレート：ゲート・ピットの基準）にする
+   */
+  widths?: { s: number; width: number }[];
+  /**
+   * 速度制限の区間（s はブロック、speed は m/s）。区間の中はこの速さまで、手前では減速が間に合う速さ（ブレーキの曲線）まで。
+   * 省略時は制限なし
+   */
+  speedZones?: { s0: number; s1: number; speed: number }[];
   /** コースが持ち上がっている区間の法面の幅（ブロック） */
   embankment: number;
   /** 芝コースの端からラチ（柵）の中心までの距離（ブロック）。小さいほど馬がラチぎりぎりを走る */

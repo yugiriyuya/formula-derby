@@ -24,6 +24,10 @@ export interface CourseSpec {
   direction: 'right' | 'left';
   /** 芝コースの幅（m） */
   trackWidth: number;
+  /** 場所ごとの幅 [s, 幅]（m）。省略時はどこも trackWidth。trackWidth はホームストレート（いちばん広い所）の幅 */
+  widths?: [number, number][];
+  /** 速度制限の区間 [始まり, 終わり, km/h]（m）。タイトなシケインなど。手前から減速が間に合う速さに抑えられる */
+  speedZones?: [number, number, number][];
   /** ゴール板の位置（m）。コース全体がワールドの原点のまわりに来るように計算した値 */
   start: [number, number];
   /** ゴール板での進行方向（度。0 = 東 = +x） */
@@ -107,6 +111,8 @@ export function defineCourse(spec: CourseSpec): CourseDefinition {
     start: { x: M(spec.start[0]), z: M(spec.start[1]), headingDeg: spec.headingDeg ?? 0 },
     segments,
     trackWidth: M(spec.trackWidth),
+    speedZones: spec.speedZones?.map(([a, b, kmh]) => ({ s0: M(a), s1: M(b), speed: kmh / 3.6 })),
+    widths: spec.widths?.map(([s, w]) => ({ s: M(s), width: M(Math.min(w, spec.trackWidth)) })).sort((a, b) => a.s - b.s),
     railOffset: M(0.3),
     embankment: M(20),
     elevation: elev.map(([s, h]) => ({ s: M(s), h: M(h) })),

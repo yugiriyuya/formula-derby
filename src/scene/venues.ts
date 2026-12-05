@@ -4,12 +4,15 @@ import { buildInterlagosVenue, INTERLAGOS_COURSE_ID, interlagosLayout } from './
 import { buildKawasakiVenue, KAWASAKI_COURSE_ID, kawasakiLayout } from './kawasaki';
 import type { Venue, VenueLayout } from './venue';
 
+import { buildMonacoVenue, MONACO_COURSE_ID, monacoLayout } from './monaco';
+import type { WorldBounds } from './courseWorld';
+
 type TopAt = (x: number, z: number) => number;
 
 /** 作り込んだコースの施設（コースの id ごと）。ここにないコースは共通の景観（スタンド・ピット・ラチなど）だけ */
 export interface VenueDef {
   layout(track: CourseTrack): VenueLayout;
-  build(track: CourseTrack, topAt: TopAt, layout: VenueLayout): Venue;
+  build(track: CourseTrack, topAt: TopAt, layout: VenueLayout, bounds: WorldBounds): Venue;
 }
 
 export const VENUES: Record<string, VenueDef> = {
@@ -20,6 +23,10 @@ export const VENUES: Record<string, VenueDef> = {
   [INTERLAGOS_COURSE_ID]: {
     layout: interlagosLayout,
     build: (track, topAt) => buildInterlagosVenue(track, topAt),
+  },
+  [MONACO_COURSE_ID]: {
+    layout: monacoLayout,
+    build: (track, topAt, _layout, bounds) => buildMonacoVenue(track, topAt, bounds),
   },
   [KAWASAKI_COURSE_ID]: {
     layout: kawasakiLayout,

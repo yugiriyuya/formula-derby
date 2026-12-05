@@ -111,7 +111,7 @@ export function kyotoLayout(track: CourseTrack): KyotoLayout {
 // ---------------------------------------------------------------- 池・弁天島
 
 /** 水面の揺らぎ用の法線マップ（タイル状に繰り返せる正弦波の重ね合わせ） */
-function rippleNormalMap(): THREE.CanvasTexture {
+export function rippleNormalMap(): THREE.CanvasTexture {
   const N = 128;
   const c = document.createElement('canvas');
   c.width = N;

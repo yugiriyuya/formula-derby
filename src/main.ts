@@ -191,8 +191,9 @@ if (coreScenery.length > 0) scene.add(buildScenery(track, world.topAt, WORLD_BOU
 const labels = buildLabels(track);
 scene.add(labels);
 // コースごとの作り込み（京都：池と弁天島・ターフビジョン・ウィナーズサークル・スタンド背面・植栽／
-// インテルラゴス：ターフビジョン・コース内外のスタンド・オレンジ系の街並み／川崎：舗装・ターフビジョン・高層ビル群）
-const venue: Venue | null = venueDef && venueLayout ? venueDef.build(track, world.topAt, venueLayout) : null;
+// インテルラゴス：ターフビジョン・コース内外のスタンド・オレンジ系の街並み／川崎：舗装・ターフビジョン・高層ビル群／
+// モナコ：港と海・トンネル・建物の壁面のスクリーン・地中海風の街並み）
+const venue: Venue | null = venueDef && venueLayout ? venueDef.build(track, world.topAt, venueLayout, WORLD_BOUNDS) : null;
 if (venue) {
   scene.add(venue.group);
   venue.hideInVideo.push(labels);

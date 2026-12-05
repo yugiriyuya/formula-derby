@@ -72,9 +72,48 @@ export class CourseTrack {
     for (const arr of [this.ss, this.xs, this.zs, this.dxs, this.dzs, this.ks]) arr.pop();
   }
 
-  /** ラチ（柵）の中心の横位置（内ラチは +、外ラチは -） */
+  /** ラチ（柵）の中心の横位置（内ラチは +、外ラチは -）。いちばん広い所（ホームストレート）の値 */
   get railLateral(): number {
     return this.def.trackWidth / 2 + this.def.railOffset;
+  }
+
+  /** s 地点のコースの半分の幅（ブロック）。場所ごとの幅（def.widths）がなければどこも trackWidth / 2 */
+  halfWidthAt(s: number): number {
+    const keys = this.def.widths;
+    if (!keys || keys.length === 0) return this.def.trackWidth / 2;
+    const L = this.length;
+    const t = ((s % L) + L) % L;
+    // t をはさむ 2 つのキー（1 周でつながる）
+    let i = keys.length - 1;
+    for (let k = 0; k < keys.length; k++) if (keys[k].s <= t) i = k;
+    const a = keys[i];
+    const b = keys[(i + 1) % keys.length];
+    const span = ((b.s - a.s) % L + L) % L || L;
+    const f = (((t - a.s) % L) + L) % L / span;
+    return (a.width + (b.width - a.width) * Math.min(1, Math.max(0, f))) / 2;
+  }
+
+  /**
+   * s 地点の速度の上限（m/s）。速度制限の区間（def.speedZones）の中はその速さ、手前は
+   * decel（m/s²）で減速して区間の入口でちょうどその速さになる速さ。区間がなければ Infinity
+   */
+  speedLimitAt(s: number, decel = 4.5): number {
+    const zones = this.def.speedZones;
+    if (!zones) return Infinity;
+    const mpb = this.def.metersPerBlock;
+    let lim = Infinity;
+    for (const z of zones) {
+      const ahead = this.diff(z.s0, s) * mpb; // 入口までの距離（m。過ぎていれば負）
+      const inside = this.diff(s, z.s0) >= 0 && this.diff(s, z.s1) <= 0;
+      if (inside) lim = Math.min(lim, z.speed);
+      else if (ahead > 0 && ahead < 120) lim = Math.min(lim, Math.sqrt(z.speed * z.speed + 2 * decel * ahead));
+    }
+    return lim;
+  }
+
+  /** s 地点のラチ（柵）の中心の横位置 */
+  railLateralAt(s: number): number {
+    return this.halfWidthAt(s) + this.def.railOffset;
   }
 
   /** s 地点で内ラチが開いているか（ピットレーンが本コースを横切る出入口） */

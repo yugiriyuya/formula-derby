@@ -342,8 +342,13 @@ export class RaceHorse {
 
   /** 馬の中心がこれより外（|lateral|）に出たら柵に衝突（ブロック） */
   get crashLimit(): number {
+    return this.crashLimitAt(this.s);
+  }
+
+  /** s 地点での衝突限界（道幅が場所で変わるコースでは、この先の狭い所を見越すのに使う） */
+  crashLimitAt(s: number): number {
     const mpb = this.track.def.metersPerBlock;
-    return this.track.railLateral - (C.horseHalfWidth + C.railPostHalfWidth) / mpb;
+    return this.track.railLateralAt(s) - (C.horseHalfWidth + C.railPostHalfWidth) / mpb;
   }
 
   /** 内ラチ・外ラチまでの近い方の距離（m）。HUD の注意表示用 */
@@ -413,6 +418,8 @@ export class RaceHorse {
     if (this.pitPhase === 'none' || this.pitPhase === 'approach') top *= 1 + this.catchUp + this.finalKick;
     // セーフティホース中の速度制限・追い越し禁止（ピットレーンでは別の制限がかかる）
     if (this.pitPhase !== 'lane') top = Math.min(top, this.speedCap);
+    // タイトなシケインなどの速度制限（コースに区間がある時だけ。手前からブレーキの曲線で減速）
+    if (this.pitPhase !== 'lane') top = Math.min(top, this.track.speedLimitAt(this.s, C.overSpeedDecel * 0.75));
     return top;
   }
 
@@ -424,7 +431,7 @@ export class RaceHorse {
     const def = track.def;
     const pit = def.pitLane;
     const st = this.entry.horse.stats;
-    const half = def.trackWidth / 2;
+    const half = track.halfWidthAt(this.s);
     /** 速度・距離の設定値（m）をコース上の位置（ブロック）に換算する */
     const mpb = def.metersPerBlock;
 
@@ -439,7 +446,7 @@ export class RaceHorse {
       } else {
         this.fallen = 0;
         const side = this.lateral >= 0 ? 1 : -1;
-        this.lateral = side * (track.railLateral + C.retireClearOffset / mpb);
+        this.lateral = side * (track.railLateralAt(this.s) + C.retireClearOffset / mpb);
       }
       this.lateralVelocity = 0;
       return;
@@ -586,7 +593,10 @@ export class RaceHorse {
 
     if (this.pitPhase === 'none' && this.pitRequested && !this.serviced) {
       const toEntry = track.wrap(pit.entryStart - this.s);
-      if (toEntry > 0 && toEntry <= C.pitApproachDistance / mpb) this.pitPhase = 'approach';
+      // 道幅が場所で変わるコースでは、狭い区間で内ラチへ寄ると馬どうしで押し合ってラチに当たるので、
+      // ほぼ全幅（ホームストレート）に広がってから寄り始める（どこも同じ幅のコースでは今までどおり）
+      const wide = track.halfWidthAt(this.s) >= def.trackWidth / 2 - 1;
+      if (toEntry > 0 && toEntry <= C.pitApproachDistance / mpb && wide) this.pitPhase = 'approach';
     }
     if (this.pitPhase === 'approach' && crossedEntry) this.pitPhase = 'lane';
     // ピットレーンの終端を過ぎたら本コースへ合流し、次のピットに入れるようにする
@@ -599,7 +609,9 @@ export class RaceHorse {
     // --- 横位置 ---
     const prevLat = this.lateral;
     if (this.pitPhase === 'approach') {
-      this.lateral = approach(this.lateral, pit.mergeLateral, (C.pitApproachSteerRate / mpb) * dt);
+      // ピット入口へ内ラチ側に寄る。道幅が場所で変わるコース（狭い区間）では、その場所の内ラチから 1m の所まで
+      const target = Math.min(pit.mergeLateral, this.crashLimitAt(this.s + 10 / mpb) - 1 / mpb);
+      this.lateral = approach(this.lateral, target, (C.pitApproachSteerRate / mpb) * dt);
     } else if (this.pitPhase === 'lane') {
       // 走行中はコース側（ファストレーン）、自分のボックスが近づいたら厩舎側（作業レーン）へ寄る
       const center = track.pitLateralAt(this.s) ?? pit.mergeLateral;

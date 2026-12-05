@@ -127,7 +127,7 @@ export interface CourseWorldOptions {
 
 export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: CourseWorldOptions = {}): CourseWorld {
   const def = track.def;
-  const half = def.trackWidth / 2;
+  // コースの半分の幅は場所ごと（道幅が場所で変わるコース。ほかのコースはどこも同じ）
   const pit = def.pitLane;
   const stands = def.stands;
 
@@ -141,6 +141,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
   const pitFlat = pit.lateral + pit.width / 2 + 10;
   const standsFlat = stands.offset + 32;
   const heightOf = (s: number, lateral: number) => {
+    const half = track.halfWidthAt(s);
     const a = Math.abs(lateral);
     let flat = half + 1;
     if (lateral > 0 && track.pitLateralAt(s) !== null) flat = Math.max(flat, Math.min(pitFlat, track.pitLateralAt(s)! + pit.width / 2 + 10));
@@ -151,6 +152,7 @@ export function buildCourseWorld(track: CourseTrack, bounds: WorldBounds, opts: 
   };
 
   const classify = (s: number, lat: number): Block => {
+    const half = track.halfWidthAt(s);
     if (Math.abs(lat) <= half) {
       if (Math.abs(track.diff(s, def.finishS)) < 0.5) return Block.Finish;
       // ダート：ハローをかけた筋（幅方向に細い明暗）。芝：進行方向の縞 × 幅方向の帯 = 市松模様の刈り込み

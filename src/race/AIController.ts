@@ -56,7 +56,8 @@ export class AIController {
   pitLaps: number[] = [];
   stints: HorseshoeType[] = [];
   /** 直線で好んで走る横位置（ブロック）と、ペースの性格 */
-  private preferredLateral = 0;
+  /** いつもの列：ラチからの距離（ブロック）。道幅が場所で変わるコースでは、その場所の内ラチから測る */
+  private railGap = 0;
   private aggression = 0;
   private targetLateral = 0;
   private whipTimer = 0;
@@ -87,24 +88,25 @@ export class AIController {
     const h = this.horse;
     const track = h.track;
     const mpb = track.def.metersPerBlock;
-    const half = track.def.trackWidth / 2;
+    const half = track.halfWidthAt(h.s);
+    const preferred = this.preferredAt(h.s);
     const sensitivity = C.roughPenalty[h.shoe] / C.roughPenalty.SOFT;
     // グリーンベルト（コースの端から 1.3m。ラチに触れないだけの余裕を残す）と、いつもの列から外へ 2.5m まで。
     // それ以上外へは行かない（馬群がバラけないように）
-    const candidates = [half - 1.3 / mpb, this.preferredLateral];
-    candidates.push(this.preferredLateral - 2.5 / mpb);
+    const candidates = [half - 1.3 / mpb, preferred];
+    candidates.push(preferred - 2.5 / mpb);
     const score = (lat: number) => {
       let wear = 0;
       for (let d = 5; d <= 40; d += 7) wear += ctx.wearAt(h.s + d / mpb, lat);
       wear /= 6;
       // 外を回るロス・馬群から離れる不利：いつもの列から 1m 外へ出るごとに不利
-      const outsideM = (this.preferredLateral - lat) * mpb;
+      const outsideM = (preferred - lat) * mpb;
       return wear * 6 * sensitivity + Math.max(0, outsideM) * 0.12;
     };
-    let best = this.cleanLine || this.preferredLateral;
+    let best = this.cleanLine || preferred;
     let bestScore = score(best) - 0.05; // 今のラインを少し優先
     for (const lat of candidates) {
-      if (Math.abs(lat) > h.crashLimit - 1 / mpb) continue;
+      if (Math.abs(lat) > this.safeLimit()) continue;
       const sc = score(lat);
       if (sc < bestScore) {
         best = lat;
@@ -133,7 +135,6 @@ export class AIController {
 
   /** レース開始時に作戦を決める */
   plan(laps: number, rand: () => number, teammatePitLaps: readonly number[], format?: RaceFormat, condition: TrackCondition = 'good') {
-    const half = this.horse.track.def.trackWidth / 2;
     const strategy = this.horse.entry.jockey.strategy;
     // 10 周以上は作戦（スティントごとの蹄鉄）を決めて走る。10 周は 1 ストップだけ、20 周は 1 / 2 ストップ
     if (format && laps > 6) {
@@ -162,7 +163,7 @@ export class AIController {
     // 2 列の馬群：ラチ沿いの 1 列目か、そのすぐ外の 2 列目を受け持つ（半々）
     const lane = rand() < 0.5 ? LANE_RAIL_M : LANE_SECOND_M;
     const railGapM = lane + rand() * 0.6;
-    this.preferredLateral = half - railGapM / this.horse.track.def.metersPerBlock;
+    this.railGap = railGapM / this.horse.track.def.metersPerBlock;
     this.aggression = rand();
     // 長丁場（10 周以上）は脚の配分を何度も考え直すので、読み違えは少なめ
     const misreadK = laps > 6 ? 0.35 : 1;
@@ -174,7 +175,7 @@ export class AIController {
     this.targetLateral = this.horse.lateral;
     this.whipTimer = 0;
     this.sinceWhip = 99;
-    this.cleanLine = this.preferredLateral;
+    this.cleanLine = this.preferredAt(this.horse.s);
     this.lineTimer = 0;
   }
 
@@ -221,12 +222,29 @@ export class AIController {
     return `${this.pitLaps.length}ストップ${shoes}`;
   }
 
+  /** s 地点のいつもの列（内ラチからの距離が railGap） */
+  private preferredAt(s: number): number {
+    return this.horse.track.halfWidthAt(s) - this.railGap;
+  }
+
+  /**
+   * 目標の横位置の限界：衝突限界から 1m 内側。道幅が場所で変わるコースでは、この先 50m の中でいちばん狭い所に合わせて
+   * 早めに寄せておく（どこも同じ幅のコースでは今の場所の値と同じ）。この先 50m まで見る
+   */
+  private safeLimit(): number {
+    const h = this.horse;
+    const mpb = h.track.def.metersPerBlock;
+    let lim = h.crashLimit;
+    if (h.track.def.widths) for (let d = 5; d <= 50; d += 5) lim = Math.min(lim, h.crashLimitAt(h.s + d / mpb));
+    return lim - 1 / mpb;
+  }
+
   decide(dt: number, ctx: AIContext): HorseControls {
     const h = this.horse;
     const track = h.track;
     const def = track.def;
     const mpb = def.metersPerBlock;
-    const half = def.trackWidth / 2;
+    const half = track.halfWidthAt(h.s);
 
     // --- ピット要求 ---
     const nextPit = this.pitLaps[h.pitCount];
@@ -296,7 +314,7 @@ export class AIController {
     // いつもの列（ラチから 1.8m / 3.6m）を外ラチ側に映した位置を走り、エイペックスを突いて最短距離で抜ける
     const bend = this.bendAhead();
     const cornerLine = bend < -0.25;
-    if (cornerLine) wanted = -this.preferredLateral;
+    if (cornerLine) wanted = -this.preferredAt(h.s);
     // 逆向きのカーブの前後 2 秒は、コースを横切る切り返しなので横移動を速くする
     this.switchTimer = cornerLine ? 2 : Math.max(0, this.switchTimer - dt);
     if (h.finished) wanted = -half + 1.5; // ゴール後は外へ避けて邪魔にならないように
@@ -334,7 +352,7 @@ export class AIController {
       const wantsToPass = blocker !== undefined && targetSpeed > blocker.speed + passMargin;
       if (blocker && wantsToPass) {
         // 空いている側へ持ち出す（内が空いていれば内、なければ外）
-        const limit = h.crashLimit - 1 / mpb;
+        const limit = this.safeLimit();
         const candidates = [blocker.lateral + gap * 1.1, blocker.lateral - gap * 1.1]
           .filter((l) => Math.abs(l) < limit && !ahead(l, -look * 0.5, look))
           .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
@@ -364,8 +382,8 @@ export class AIController {
         }
       }
     }
-    // ラチに触れたら落馬なので、目標は衝突限界から 1m 以上内側に収める
-    const safe = h.crashLimit - 1 / mpb;
+    // ラチに触れたら落馬なので、目標は衝突限界から 1m 以上内側に収める（この先で道幅が狭くなる所も見越す）
+    const safe = this.safeLimit();
     wanted = Math.max(-safe, Math.min(safe, wanted));
     // 目標位置はゆっくり動かす（ふらつき防止）
     this.targetLateral += (wanted - this.targetLateral) * Math.min(1, dt * 1.5);

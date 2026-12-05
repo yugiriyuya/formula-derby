@@ -774,7 +774,7 @@ export class Race {
       const lim = h.crashLimit;
       const innerOpen = this.track.innerRailOpenAt(h.s);
       if (h.lateral > lim && innerOpen) {
-        h.lateral = Math.min(h.lateral, this.track.def.trackWidth / 2 - 0.2);
+        h.lateral = Math.min(h.lateral, this.track.halfWidthAt(h.s) - 0.2);
         continue;
       }
       if (h.lateral < -lim || h.lateral > lim) this.crash(h);
@@ -882,10 +882,9 @@ export class Race {
   private trampleTurf() {
     const wear = this.wear;
     if (!wear || this.phase === 'countdown') return;
-    const half = this.track.def.trackWidth / 2;
     const step = RACE_CONFIG.turfWearPerStep * this.format.turfWear * (this.weather === 'rain' ? RACE_CONFIG.rainTurfWear : 1);
     for (const h of this.horses) {
-      if (h.inPit || h.retired || h.speed < 0.5 || Math.abs(h.lateral) > half) continue;
+      if (h.inPit || h.retired || h.speed < 0.5 || Math.abs(h.lateral) > this.track.halfWidthAt(h.s)) continue;
       const f = this.track.frameAt(h.s, h.lateral);
       const cell = wear.index(f.position.x, f.position.z);
       if (cell === h.lastWearCell) continue;
@@ -895,7 +894,7 @@ export class Race {
         const x = f.position.x + f.right.x * side;
         const z = f.position.z + f.right.z * side;
         const c = wear.index(x, z);
-        if (c !== cell && Math.abs(h.lateral + side) <= half) wear.add(c, step * 0.6);
+        if (c !== cell && Math.abs(h.lateral + side) <= this.track.halfWidthAt(h.s)) wear.add(c, step * 0.6);
       }
     }
   }

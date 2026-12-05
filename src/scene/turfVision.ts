@@ -32,6 +32,19 @@ export interface TurfVisionSpec {
    * lateral は内側が +（外側に置く時は負の値）
    */
   faceInward?: boolean;
+  /** 建物の壁面に貼り付ける（支柱・控えの梁を付けない。画面の裏＝ローカル +z 側を壁にくっつける） */
+  wallMounted?: boolean;
+  /**
+   * 中継カメラの位置：先頭の馬の内側 lateral ブロック・地面から height ブロック。
+   * 省略時は内側（芝の端 + 23）・高さ 12（建物が多いコースでは高くしてヘリ中継のように）
+   */
+  videoCam?: { lateral: number; height: number };
+}
+
+/** 中継映像を描く直前・直後に呼ぶ処理（モナコのトンネルを映像の間だけ透かす、など） */
+export interface VideoHooks {
+  before?: (leader: RaceHorse | null) => void;
+  after?: () => void;
 }
 
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
@@ -107,12 +120,14 @@ export class TurfVisionScreen {
     g.name = 'turf-vision';
     const steel = lambert(0x6c727c);
     const frame = lambert(0x23272e);
-    // 支柱と控えの梁（裏＝ローカル +z 側）
-    for (const x of [-W / 2 + 4, -W / 6, W / 6, W / 2 - 4]) {
-      put(g, box(1.4, B, 1.4, steel), x, 0, 0.6);
-      put(g, box(0.5, B * 0.9, 0.5, steel), x, 0, 3.2).rotation.x = -0.35;
+    // 支柱と控えの梁（裏＝ローカル +z 側）。壁に貼り付ける時は付けない
+    if (!spec.wallMounted) {
+      for (const x of [-W / 2 + 4, -W / 6, W / 6, W / 2 - 4]) {
+        put(g, box(1.4, B, 1.4, steel), x, 0, 0.6);
+        put(g, box(0.5, B * 0.9, 0.5, steel), x, 0, 3.2).rotation.x = -0.35;
+      }
+      put(g, box(W + 3, 1.2, 2.4, steel), 0, B - 1.2, 0.6);
     }
-    put(g, box(W + 3, 1.2, 2.4, steel), 0, B - 1.2, 0.6);
     // 外枠（裏面は骨組み風に）
     put(g, box(W + 2, H + 3.2, 1.6, frame), 0, B - 0.4, 0.4);
     for (let x = -W / 2; x <= W / 2; x += 5) put(g, box(0.3, H + 2.4, 0.3, steel, false), x, B, 1.35);
@@ -169,7 +184,16 @@ export class TurfVisionScreen {
    * @param live レース中（ベッティング・タイトル中は false：歓迎表示と場内の映像）
    * @param hide 中継映像に映したくない物（画面上のラベルなど）
    */
-  update(dt: number, renderer: THREE.WebGLRenderer, scene: THREE.Scene, viewer: THREE.Camera, race: Race, live: boolean, hide: readonly THREE.Object3D[]) {
+  update(
+    dt: number,
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    viewer: THREE.Camera,
+    race: Race,
+    live: boolean,
+    hide: readonly THREE.Object3D[],
+    hooks: VideoHooks = {},
+  ) {
     const track = this.track;
     const topAt = this.topAt;
     const half = track.def.trackWidth / 2;
@@ -187,9 +211,10 @@ export class TurfVisionScreen {
     let desiredLook: THREE.Vector3;
     if (leader) {
       const fh = track.frameAt(leader.s, leader.lateral);
-      const fc = track.frameAt(leader.s - 6, half + 23);
+      const vc = this.spec.videoCam ?? { lateral: half + 23, height: 12 };
+      const fc = track.frameAt(leader.s - 6, vc.lateral);
       desiredLook = new THREE.Vector3(fh.position.x + fh.dir.x * 3, topAt(fh.position.x, fh.position.z) + 1.6, fh.position.z + fh.dir.z * 3);
-      desiredPos = new THREE.Vector3(fc.position.x, Math.max(topAt(fc.position.x, fc.position.z), topAt(fh.position.x, fh.position.z)) + 12, fc.position.z);
+      desiredPos = new THREE.Vector3(fc.position.x, Math.max(topAt(fc.position.x, fc.position.z), topAt(fh.position.x, fh.position.z)) + vc.height, fc.position.z);
     } else {
       this.idleT += dt;
       const s = track.def.finishS - 20 + Math.sin(this.idleT * 0.08) * 30;
@@ -219,9 +244,11 @@ export class TurfVisionScreen {
     for (const o of this.screens) o.visible = false; // 自分自身を映すと描画のループになる
     const hidden = hide.filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
+    hooks.before?.(leader);
     renderer.setRenderTarget(this.rt);
     renderer.render(scene, this.cam);
     renderer.setRenderTarget(prevTarget);
+    hooks.after?.();
     for (const o of hidden) o.visible = true;
     for (const o of this.screens) o.visible = true;
     renderer.shadowMap.autoUpdate = autoShadow;
