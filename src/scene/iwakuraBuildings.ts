@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CourseTrack } from '../course/CourseTrack';
 import { facingGroup, TurfVisionScreen } from './turfVision';
 import { boundOf, Boxes, FadeUnit, meshesOf, obbOfObject, Occupancy, type Obb } from './venueKit';
@@ -16,6 +17,17 @@ import { TUNNEL_H } from './monaco';
 type TopAt = (x: number, z: number) => number;
 
 /** 地図の縮尺（originals.ts と同じ）と、地図の中心（ワールドの原点） */
+/** 秋の色：紅葉（赤・橙）・黄葉（イチョウ）・常緑、秋の山肌 */
+export const AUTUMN = {
+  maple: [0xc0392b, 0xb83224, 0xd1452c, 0xd9772b, 0xe08a2e],
+  ginkgo: [0xe6b822, 0xf0c93a, 0xd8a91c, 0xf2d04a],
+  evergreen: [0x2d5a30, 0x24502a, 0x3a6633, 0x1f4a28],
+  slope: [0x7a7a3a, 0x6f7b38, 0x8a6e3a, 0x5f6e34, 0x556a30],
+};
+/** 紅葉・黄葉の葉の色をひとつ（赤・橙が多め、ときどき黄） */
+export const autumnLeaf = (rand: () => number) =>
+  rand() < 0.65 ? AUTUMN.maple[Math.floor(rand() * AUTUMN.maple.length)] : AUTUMN.ginkgo[Math.floor(rand() * AUTUMN.ginkgo.length)];
+
 export const MAP = { scale: 0.72, cx: 490, cy: 384.5, mpb: 1.25 };
 /** 地図の px → ワールド（ブロック） */
 export const px = (x: number, y: number) => ({ x: ((x - MAP.cx) * MAP.scale) / MAP.mpb, z: ((y - MAP.cy) * MAP.scale) / MAP.mpb });
@@ -26,6 +38,46 @@ export const toPx = (x: number, z: number) => ({ x: (x * MAP.mpb) / MAP.scale + 
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 
 /** グループに箱を置く小さな道具（足元 y・中心 x, z、x 軸まわりの傾き） */
+/**
+ * 建物を組み立てた箱（1 つずつのメッシュ）を、素材ごとに 1 つのメッシュにまとめる（描画の回数を減らす）。
+ * 見た目と透かし（素材の不透明度）はそのまま
+ */
+function mergeStatic(g: THREE.Object3D) {
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const olds: THREE.Mesh[] = [];
+  g.updateMatrixWorld(true);
+  const parentWorld = g.matrixWorld.clone();
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    const mat = m.material as THREE.Material;
+    if ((mat as THREE.MeshLambertMaterial).map || mat.transparent) return;
+    // g から見た変換をジオメトリに焼き込む
+    const local = parentWorld.clone().invert().multiply(m.matrixWorld);
+    let geo = m.geometry.clone().applyMatrix4(local);
+    if (geo.index) geo = geo.toNonIndexed();
+    geo.deleteAttribute('uv');
+    let list = groups.get(mat);
+    if (!list) groups.set(mat, (list = []));
+    list.push(geo);
+    olds.push(m);
+  });
+  if (olds.length < 4) return;
+  for (const m of olds) {
+    m.parent?.remove(m);
+    m.geometry.dispose();
+  }
+  for (const [mat, list] of groups) {
+    const merged = mergeGeometries(list, false);
+    for (const geo of list) geo.dispose();
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+  }
+}
+
 function adder(g: THREE.Object3D) {
   return (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0, cast = true) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
@@ -191,9 +243,9 @@ export function buildPrince(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
  * キャンパスの範囲（地図の px）。住宅・森はここに置かない。
  * コースは国際会館前から北へ岩倉通（y=60）を越え、南門（y≈42。右横に地下鉄の出口）から構内へ。
  * 左にテニスコート・右に陸上トラックを見て北へ、校舎の前（D: 600,-40）で右折。右に陸上トラック・左に教室棟を見て東へ、
- * 左折（E: 760,-40）して校内の大通り（左に教室棟・右に体育館）を北へ、北門（y≈-153）を抜けて小さな通りへ右折（F: 760,-190）
+ * 左折（E: 730,-40）して校内の大通り（左に教室棟・右に体育館）を北へ、北門を抜けて小さな通りへ右折（F: 730,-206）
  */
-export const CAMPUS_PX = { x0: 500, x1: 905, y0: -172, y1: 48 };
+export const CAMPUS_PX = { x0: 500, x1: 936, y0: -172, y1: 48 };
 /** 北門の先の小さな通りの、さらに奥（北）の敷地：同じ赤レンガの校舎が並ぶ（外観だけ） */
 export const CAMPUS_NORTH_PX = { x0: 640, x1: 935, y0: -290, y1: -214 };
 /** 岩倉通（東西の大通り。地図の px の y と幅、東西の端） */
@@ -380,14 +432,16 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
     const r = rectPx(x0, y0, x1, y1);
     obj.position.set(r.x, topAt(r.x, r.z) - 0.1, r.z);
     obj.rotation.y = rotY;
+    mergeStatic(obj);
     group.add(obj);
     occ.take(r.x, r.z, 0, r.w + 2, r.d + 2, 0.5);
     faders.push(new FadeUnit(meshesOf(obj), [obbOfObject(obj)]));
   };
 
-  // --- ② 右：南グラウンド（赤茶色の全天候型トラック・緑の人工芝・白いラグビーゴール・DOSHISHA の文字）---
+  // --- ② 右：南グラウンド（赤茶色の全天候型トラック・緑の人工芝・白いラグビーゴール・DOSHISHA の文字）。
+  // 西はアプローチの道路から、東は東側の通り（岩倉からの道）にぴったり付くまでの横長のグラウンド ---
   {
-    const r = rectPx(616, -24, 800, 32);
+    const r = rectPx(614, -26, 930, 29);
     const y = topAt(r.x, r.z);
     flat.add(r.x, y + 0.05, r.z, r.w + 2, 0.1, r.d + 2, 0, 0x5f9f35);
     const rr = r.d / 2 - 1.2; // トラックの外周の半径
@@ -415,11 +469,12 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
       for (const dz of [-1.6, 1.6]) flat.add(gx, y + 4, r.z + dz, 0.2, 8, 0.2, 0, 0xffffff);
       flat.add(gx, y + 2, r.z, 0.2, 0.2, 3.2, 0, 0xffffff);
     }
-    const text = groundText('DOSHISHA', straight * 0.6, 3, '#ffffff');
+    const text = groundText('DOSHISHA', Math.min(40, straight * 0.6), 3, '#ffffff');
     text.position.set(r.x, y + 0.25, r.z + rr - lane - 3);
     group.add(text);
-    // 観覧の段（グラウンドの南側）
-    for (let k = 0; k < 3; k++) flat.add(r.x, y + 0.3 + k * 0.4, r.z + r.d / 2 + 1.6 + k * 1.1, straight, 0.6 + k * 0.8, 1.1, 0, 0xd8d2c4);
+    // 観覧の段（グラウンドの南側。西寄りの守衛所・地下鉄の出口の前は空ける）
+    const sr = rectPx(700, 0, 900, 0);
+    for (let k = 0; k < 3; k++) flat.add(sr.x, y + 0.3 + k * 0.4, r.z + r.d / 2 + 1.6 + k * 1.1, sr.w, 0.6 + k * 0.8, 1.1, 0, 0xd8d2c4);
     occ.take(r.x, r.z, 0, r.w + 2, r.d + 4, 0.5);
   }
 
@@ -451,11 +506,11 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
   // ③ 南門から北へ進むと突き当たりに見える赤レンガの校舎（想遠館・ロの字の中庭付き）。ここで右折。
   // ④ 右折して東へ進む間は、この校舎が左（北）、陸上トラックが右（南）
   // ⑤ 左折した校内の大通りの左（西）の教室棟も同じ 1 棟（外周の棟を太くして、中央の中庭だけが空いたロの字の大きな校舎）
-  place(brickHall(pxLen(176), pxLen(100), 3, true, rand, 17), 560, -162, 736, -62);
+  place(brickHall(pxLen(146), pxLen(100), 3, true, rand, 17), 560, -162, 706, -62);
   // ⑤ 大通りの右（東）の体育館（大きな濃灰色の寄棟屋根）と、その北の宿志館・東の雄飛館（大通りの延長に合わせて北へ）
-  place(gym(pxLen(70), pxLen(64)), 786, -130, 856, -66);
-  place(brickHall(pxLen(84), pxLen(20), 3, false, rand), 786, -166, 870, -146);
-  place(brickHall(pxLen(30), pxLen(60), 2, false, rand), 866, -132, 896, -72);
+  place(gym(pxLen(70), pxLen(64)), 756, -130, 826, -66);
+  place(brickHall(pxLen(84), pxLen(20), 3, false, rand), 756, -166, 840, -146);
+  place(brickHall(pxLen(30), pxLen(60), 2, false, rand), 836, -132, 866, -72);
 
   // --- 北門の先の小さな通りの、さらに奥（北）：同じテイストの校舎（外観だけ）---
   {
@@ -480,6 +535,9 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
       flat.add(p.x, y + 0.07, p.z, pxLen(3) + 0.05, 0.14, pxLen(D.width), 0, 0x55585c); // 車道
       for (const sz of [-1, 1]) {
         const q = px(x + 1.5, D.y + (sz * (D.width + 4)) / 2);
+        // 歩道は門柱・ラチに重ならないよう、コースから少し離して切る
+        const pq = track.project(q.x, q.z);
+        if (Math.abs(pq.lateral) < track.railLateralAt(pq.s) + 4) continue;
         flat.add(q.x, topAt(q.x, q.z) + 0.12, q.z, pxLen(3) + 0.05, 0.24, pxLen(4), 0, 0xb9b5ab); // 歩道
         const e = px(x + 1.5, D.y + (sz * (D.width - 2)) / 2);
         flat.add(e.x, y + 0.16, e.z, pxLen(3) + 0.05, 0.03, 0.2, 0, 0xffffff); // 外側線
@@ -490,21 +548,19 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
 
   // --- 地下鉄・国際会館駅の 2 番出口（南門の右横。写真のとおり、門 → レンガの守衛所 → 白い枠とガラスの低い駅舎の順に並ぶ）---
   {
-    // 歩道の手前の赤レンガ色の舗装と、黄色の点字ブロック・縁石（守衛所と駅舎の前）
+    // 守衛所と駅舎の前の赤レンガ色の舗装と黄色の点字ブロック（門の塀の東から。岩倉通の歩道とは重ねない）
     {
-      const r = rectPx(606, 40, 694, 47);
+      const r = rectPx(626, 42, 694, 46);
       const y = topAt(r.x, r.z);
       flat.add(r.x, y + 0.1, r.z, r.w, 0.2, r.d, 0, 0xa8604f);
-      const t = rectPx(606, 44, 694, 45);
+      const t = rectPx(626, 43.8, 694, 44.4);
       flat.add(t.x, y + 0.21, t.z, t.w, 0.03, t.d, 0, 0xe2c23a);
-      const c = rectPx(606, 47, 694, 47.6);
-      flat.add(c.x, y + 0.15, c.z, c.w, 0.3, c.d, 0, 0xd8d4cc);
     }
     // 守衛所：赤レンガの小屋に灰色の寄棟屋根、白い窓枠
     {
       const hut = new THREE.Group();
       const ha = adder(hut);
-      const r = rectPx(624, 30, 638, 40);
+      const r = rectPx(628, 31, 641, 40);
       ha(r.w, 2.6, r.d, lambert(0xa8492f), 0, 0, 0);
       ha(r.w * 0.6, 1.2, r.d + 0.1, lambert(0x4e6b80), 0, 1, 0);
       ha(r.w * 0.66, 0.15, r.d + 0.15, lambert(0xebe6da), 0, 2.2, 0);
@@ -519,7 +575,7 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
     // 駅舎：白い太い枠（屋根のふち・柱）とガラスの壁。屋根のふちの正面に横長の駅名サイン
     const exit = new THREE.Group();
     const ea = adder(exit);
-    const r = rectPx(644, 24, 676, 41);
+    const r = rectPx(648, 29, 682, 42);
     const W = r.w;
     const D = r.d;
     const H = 3.4;
@@ -621,7 +677,7 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
     faders.push(new FadeUnit(parts, parts.map((m) => obbOfObject(m, 0.2))));
   };
   gateAt(186); // ① 南門（岩倉通を越えた先）
-  gateAt(440); // ⑥ 北門（大通りの北の端。抜けると小さな通りへ右折）
+  gateAt(419); // ⑥ 北門（大通りの北の端。抜けると小さな通りへ右折）
 
   // --- 敷地を囲むフェンス（コースが通る所は開ける）と、構内の並木 ---
   const fence = new Boxes();
@@ -660,22 +716,25 @@ export function buildCampus(track: CourseTrack, topAt: TopAt, occ: Occupancy): {
     const p = px(x, y);
     if (trackNear(p.x, p.z)) return;
     const ty = topAt(p.x, p.z);
-    treeBoxes.push({ x: p.x, z: p.z, rot: 0, hw: 1.8 * k, hd: 1.8 * k, y0: ty, y1: ty + 6.5 * k });
+    treeBoxes.push({ x: p.x, z: p.z, rot: 0, hw: 1.8 * k, hd: 1.8 * k, y0: ty, y1: ty + 7.2 * k });
     trees.add(p.x, ty + 1.6 * k, p.z, 0.6 * k, 3.2 * k, 0.6 * k, 0, 0x6b4a2b);
-    trees.add(p.x, ty + 4.6 * k, p.z, 3.2 * k, 3.6 * k, 3.2 * k, rand(), rand() < 0.5 ? 0x4f9a3f : 0x5aa648);
+    // 黄色く色づいたイチョウ（下が広く上がすぼまった樹形）
+    const leaf = AUTUMN.ginkgo[Math.floor(rand() * AUTUMN.ginkgo.length)];
+    const rot = rand();
+    trees.add(p.x, ty + 4.2 * k, p.z, 3.4 * k, 2.8 * k, 3.4 * k, rot, leaf);
+    trees.add(p.x, ty + 6.2 * k, p.z, 2.2 * k, 1.6 * k, 2.2 * k, rot, leaf);
   };
   // ④ 校内の大通り：両脇の並木（中央の緑）
   for (let y = -66; y >= -164; y -= 6.5) {
-    tree(743, y);
-    tree(777, y);
+    tree(713, y);
+    tree(747, y);
   }
-  // 岩倉通へのアプローチの並木（岩倉通の上は空ける）と、陸上トラックの北縁（右折後の右側）の植え込み
+  // 岩倉通へのアプローチの並木（西側だけ。東側は駅前広場の植栽）と、陸上トラックの北縁（右折後の右側）の植え込み
   for (let y = 172; y >= 76; y -= 8) {
     tree(578, y, 0.9);
-    tree(622, y, 0.9);
   }
-  for (let x = 622; x <= 796; x += 6) {
-    const p = px(x, -27);
+  for (let x = 622; x <= 924; x += 6) {
+    const p = px(x, -29.2);
     const ty = topAt(p.x, p.z);
     trees.add(p.x, ty + 0.6, p.z, 2.4, 1.2, 1.6, 0, 0x3f7f3a);
   }
@@ -715,7 +774,7 @@ export function buildTunnelMountain(
   group.name = 'iwakura-mountain';
   const CH = 4;
   const parts = Array.from({ length: CH }, () => new Boxes());
-  const greens = [0x4c7a34, 0x52823a, 0x5a8c3e, 0x467232];
+  const greens = AUTUMN.slope;
   const STEP = 2;
   for (let s = mid - halfLen; s <= mid + halfLen; s += STEP) {
     const u = (s - mid) / halfLen;
@@ -742,7 +801,7 @@ export function buildTunnelMountain(
       if (!onRoad && rand() < 0.16) {
         const k = 0.8 + rand() * 0.5;
         chunk.add(p.x, top + 1.2 * k, p.z, 0.6 * k, 2.4 * k, 0.6 * k, 0, 0x5a3f28);
-        chunk.add(p.x, top + 3.6 * k, p.z, 3 * k, 2.6 * k, 3 * k, rand(), rand() < 0.5 ? 0x2d6236 : 0x3f7f3a);
+        chunk.add(p.x, top + 3.6 * k, p.z, 3 * k, 2.6 * k, 3 * k, rand(), rand() < 0.4 ? AUTUMN.evergreen[Math.floor(rand() * AUTUMN.evergreen.length)] : autumnLeaf(rand));
       }
     }
   }
@@ -965,10 +1024,12 @@ export function buildStation(track: CourseTrack, topAt: TopAt, occ: Occupancy): 
   };
   const tree = (x: number, y: number, k = 1) => {
     const c = at(x, y);
-    if (trackNear(c.x, c.z, 3)) return;
+    // 駅舎・バス乗り場の屋根などと重ねない
+    if (trackNear(c.x, c.z, 3) || !occ.free(c.x, c.z, 0, 2.6 * k, 2.6 * k, 0)) return;
     props.add(c.x, c.y + 0.4, c.z, 2.2 * k, 0.8, 2.2 * k, 0, 0x8b8478); // 植え込みの枠
     props.add(c.x, c.y + 1.8 * k, c.z, 0.5 * k, 3 * k, 0.5 * k, 0, 0x6b4a2b);
-    props.add(c.x, c.y + 4.4 * k, c.z, 3 * k, 3 * k, 3 * k, rand(), rand() < 0.5 ? 0x4f9a3f : 0x5aa648);
+    // 駅前の木：イチョウとモミジ
+    props.add(c.x, c.y + 4.4 * k, c.z, 3 * k, 3 * k, 3 * k, rand(), rand() < 0.5 ? AUTUMN.ginkgo[Math.floor(rand() * AUTUMN.ginkgo.length)] : AUTUMN.maple[Math.floor(rand() * 3)]);
     propBoxes.push({ x: c.x, z: c.z, rot: 0, hw: 1.7 * k, hd: 1.7 * k, y0: c.y, y1: c.y + 6 * k });
   };
   for (let x = P.x0 + 10; x < P.x1 - 30; x += 18) {
@@ -993,5 +1054,126 @@ export function buildStation(track: CourseTrack, topAt: TopAt, occ: Occupancy): 
   if (fm) group.add(fm);
   const r = rectPx(P.x0, P.y0, P.x1, P.y1);
   occ.take(r.x, r.z, 0, r.w, r.d, 0.5);
+  return { group, faders };
+}
+
+// ---------------------------------------------------------------- 走らない旧道（三宅八幡〜宝ヶ池駅〜北山通）
+
+/**
+ * もとの外周の大通り（地図の px の折れ線）。コースは三宅八幡口でこの道から右へ逸れて山道を上る。
+ * 道そのものは景観として谷底に残す（北山通の合流点 Q でコースにつながる）
+ */
+const OLD_ROAD_PX: [number, number][] = [
+  [950, 120],
+  [948, 420],
+  [945, 830],
+  [850, 962],
+  [510, 968],
+];
+/** 旧道の幅（px） */
+const OLD_ROAD_W = 26;
+
+/** 角を丸めて細かく区切った旧道の点（Chaikin の角切り） */
+const oldRoadPath: [number, number][] = (() => {
+  let pts = OLD_ROAD_PX.map((p) => [...p] as [number, number]);
+  for (let it = 0; it < 4; it++) {
+    const next: [number, number][] = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[i + 1];
+      next.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]);
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  // 4px ごとに区切る
+  const out: [number, number][] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4));
+    for (let k = 0; k < n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+})();
+
+/** 旧道のそば（道の中心から幅の半分＋ pad px 以内） */
+export const nearOldRoad = (x: number, z: number, padPx = 0) => {
+  const p = toPx(x, z);
+  if (p.x < 480 || p.x > 1000 || p.y < 100 || p.y > 1000) return false;
+  const r = OLD_ROAD_W / 2 + padPx;
+  for (const [qx, qy] of oldRoadPath) if (Math.abs(qx - p.x) < r && Math.abs(qy - p.y) < r && Math.hypot(qx - p.x, qy - p.y) < r) return true;
+  return false;
+};
+
+/** 山道の外側（東〜南）の谷：旧道と、山道との間の山。家は置かず、地面を描く */
+export const inEastValley = (x: number, z: number) => {
+  const p = toPx(x, z);
+  return (p.x > 640 && p.x < 995 && p.y > 140 && p.y < 998) || (p.y > 880 && p.y < 998 && p.x > 470 && p.x < 995);
+};
+
+/**
+ * 旧道：車道（中央の破線・外側線）と歩道、両側の紅葉の街路樹。コースと重なる所（合流点）と、地面のない所には置かない
+ */
+export function buildOldRoad(
+  track: CourseTrack,
+  topAt: TopAt,
+  hasGround: (x: number, z: number) => boolean,
+): { group: THREE.Group; faders: FadeUnit[] } {
+  const group = new THREE.Group();
+  group.name = 'iwakura-old-road';
+  const flat = new Boxes();
+  const trees = new Boxes();
+  const treeBoxes: Obb[] = [];
+  const rand = seededRandom(1925);
+  const clearOfTrack = (x: number, z: number, pad: number) => {
+    const p = track.project(x, z);
+    return Math.abs(p.lateral) > track.railLateralAt(p.s) + pad;
+  };
+  const W = pxLen(OLD_ROAD_W);
+  for (let i = 0; i < oldRoadPath.length - 1; i++) {
+    const [ax, ay] = oldRoadPath[i];
+    const [bx, by] = oldRoadPath[i + 1];
+    const a = px(ax, ay);
+    const b = px(bx, by);
+    const cx = (a.x + b.x) / 2;
+    const cz = (a.z + b.z) / 2;
+    if (!hasGround(cx, cz) || !clearOfTrack(cx, cz, W / 2 + 1)) continue;
+    const len = Math.hypot(b.x - a.x, b.z - a.z) + 0.15;
+    const rot = -Math.atan2(b.z - a.z, b.x - a.x);
+    const nx = -(b.z - a.z) / len;
+    const nz = (b.x - a.x) / len;
+    const y = topAt(cx, cz);
+    flat.add(cx, y + 0.08, cz, len, 0.16, W, rot, 0x55585c); // 車道
+    if (i % 4 < 2) flat.add(cx, y + 0.17, cz, len, 0.03, 0.25, rot, 0xffffff); // 中央の破線
+    for (const sd of [-1, 1]) {
+      const ex = cx + nx * sd * (W / 2 - 0.8);
+      const ez = cz + nz * sd * (W / 2 - 0.8);
+      flat.add(ex, y + 0.17, ez, len, 0.03, 0.2, rot, 0xffffff); // 外側線
+      const wx = cx + nx * sd * (W / 2 + 1.2);
+      const wz = cz + nz * sd * (W / 2 + 1.2);
+      if (hasGround(wx, wz)) flat.add(wx, topAt(wx, wz) + 0.14, wz, len, 0.28, 2.4, rot, 0xb9b5ab); // 歩道
+      // 街路樹（紅葉・黄葉）
+      if (i % 5 === 0) {
+        const tx = cx + nx * sd * (W / 2 + 3.6);
+        const tz = cz + nz * sd * (W / 2 + 3.6);
+        if (!hasGround(tx, tz) || !clearOfTrack(tx, tz, 3)) continue;
+        const ty = topAt(tx, tz);
+        const k = 0.9 + rand() * 0.3;
+        trees.add(tx, ty + 1.4 * k, tz, 0.5 * k, 2.8 * k, 0.5 * k, 0, 0x5a3f28);
+        trees.add(tx, ty + 4.2 * k, tz, 3 * k, 3 * k, 3 * k, rand(), autumnLeaf(rand));
+        treeBoxes.push({ x: tx, z: tz, rot: 0, hw: 1.7 * k, hd: 1.7 * k, y0: ty, y1: ty + 6 * k });
+      }
+    }
+  }
+  const faders: FadeUnit[] = [];
+  const fm = flat.build(undefined, true);
+  if (fm) group.add(fm);
+  const tm = trees.build();
+  if (tm) {
+    group.add(tm);
+    faders.push(new FadeUnit([tm], treeBoxes, boundOf(treeBoxes)));
+  }
   return { group, faders };
 }

@@ -66,6 +66,14 @@ export interface CourseViews {
   finish: { from: CourseSpot; to: CourseSpot };
 }
 
+/** コース専用の走りのペース（CourseDefinition.pace） */
+export interface CoursePace {
+  topSpeed?: number;
+  accel?: number;
+  slope?: number;
+  cornerGrip?: number;
+}
+
 export interface CourseDefinition {
   id: string;
   name: string;
@@ -92,6 +100,12 @@ export interface CourseDefinition {
    * 省略時は制限なし
    */
   speedZones?: { s0: number; s1: number; speed: number }[];
+  /**
+   * コース専用の走りのペース（省略時は標準の走り。ほかのコースは指定しない）。
+   * topSpeed = 最高速度の倍率、accel = 加速の倍率、slope = 坂の効き（勾配による速度の増減）の倍率、
+   * cornerGrip = カーブを曲がれる横向きの加速度（m/s²）。指定するとカーブの半径から速度の上限を決め、手前からブレーキの曲線で減速する
+   */
+  pace?: CoursePace;
   /** 走路の見た目を舗装路（アスファルト）にする（見た目だけ。走りや馬場適性は surface のまま） */
   roadLook?: boolean;
   /**

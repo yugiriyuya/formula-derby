@@ -1,5 +1,5 @@
 import { CourseTrack } from './CourseTrack';
-import type { CourseDefinition, CourseLabel, CourseViews, SceneryItem, Segment } from './types';
+import type { CourseDefinition, CourseLabel, CoursePace, CourseViews, SceneryItem, Segment } from './types';
 
 /** 1 ブロックの実寸（m）。全コース共通の縮尺 */
 const MPB = 1.25;
@@ -30,6 +30,8 @@ export interface CourseSpec {
   speedZones?: [number, number, number][];
   /** 走路の見た目を舗装路（アスファルト）にする（見た目だけ） */
   roadLook?: boolean;
+  /** コース専用の走りのペース（最高速度・加速・坂の効きの倍率と、カーブを曲がれる横向きの加速度 m/s²） */
+  pace?: CoursePace;
   /** 路面と同じ高さの平らな地面を両脇に広げる区間 [始まり, 終わり, 中心線からの幅]（m） */
   plateaus?: [number, number, number][];
   /** ゴール板の位置（m）。コース全体がワールドの原点のまわりに来るように計算した値 */
@@ -116,6 +118,7 @@ export function defineCourse(spec: CourseSpec): CourseDefinition {
     segments,
     trackWidth: M(spec.trackWidth),
     roadLook: spec.roadLook,
+    pace: spec.pace,
     plateaus: spec.plateaus?.map(([a, b, w]) => ({ s0: M(a), s1: M(b), width: M(w) })),
     speedZones: spec.speedZones?.map(([a, b, kmh]) => ({ s0: M(a), s1: M(b), speed: kmh / 3.6 })),
     widths: spec.widths?.map(([s, w]) => ({ s: M(s), width: M(Math.min(w, spec.trackWidth)) })).sort((a, b) => a.s - b.s),

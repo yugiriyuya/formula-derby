@@ -8,7 +8,7 @@ import { buildForest } from './spa';
 import { buildCity } from './tokyo';
 import { buildTunnel } from './monaco';
 import { rippleNormalMap } from './kyoto';
-import { buildCampus, buildKaikan, buildPrince, buildStation, buildTunnelMountain, inCampus, inStation, nearSchool, onIwakuraDori, px, pxLen, toPx } from './iwakuraBuildings';
+import { AUTUMN, autumnLeaf, buildOldRoad, inEastValley, nearOldRoad, buildCampus, buildKaikan, buildPrince, buildStation, buildTunnelMountain, inCampus, inStation, nearSchool, onIwakuraDori, px, pxLen, toPx } from './iwakuraBuildings';
 
 /**
  * 岩倉（オリジナルコース）の景観。地図（画像 px）の座標をそのままワールドに写して置く（originals.ts の IWAKURA と同じ縮尺）。
@@ -35,10 +35,17 @@ const MOUNTAIN_CLEAR_M = 60;
 /** 区間（m） */
 const ZONE = {
   /** 狐坂トンネル（山の頂上を抜ける） */
-  tunnel: [2410, 2530],
-  /** 内側にも沿道の家を並べる所（東側〜北山通） */
-  insideHouses: [639, 2004],
+  tunnel: [2285, 2405],
+  /** 内側にも沿道の家を並べる所（北山通） */
+  insideHouses: [1570, 1850],
+  /** 山道（三宅八幡口〜北山通への合流）：両側を山にして家は置かない */
+  mountainRoad: [808, 1569],
+  /** 同志社のまわり：外側の地面を広く描く（校舎・北の敷地が地面の端に浮かないように） */
+  campus: [120, 640],
 };
+/** 山道の外側・キャンパスの外側に地面を描く幅（ブロック） */
+const KEEP_MOUNTAIN = 84;
+const KEEP_CAMPUS = 150;
 /** 池：地図の楕円の和（px）。宝ヶ池の、北東と南に入り江のある形 */
 const POND = [
   { x: 385, y: 520, rx: 70, ry: 75 },
@@ -50,12 +57,25 @@ const POND = [
 const FIELDS = [{ x: 135, y: 878, w: 150, h: 110, name: '松ヶ崎グラウンド' }];
 const WATER_Y = 0.12;
 
+/** 外側に地面を描く幅（ブロック）：山道とキャンパスは広く */
+function keepOutsideAt(track: CourseTrack, s: number) {
+  const m = track.wrap(s) * track.def.metersPerBlock;
+  if (m >= ZONE.mountainRoad[0] && m <= ZONE.mountainRoad[1]) return KEEP_MOUNTAIN;
+  if (m >= ZONE.campus[0] && m <= ZONE.campus[1]) return KEEP_CAMPUS;
+  return KEEP_OUTSIDE;
+}
+
+/** 地面を描く所：コースの内側と外側の帯（山道・キャンパスは広く）、山道の外の谷（旧道と山） */
+function keepAt(track: CourseTrack, s: number, lateral: number, x: number, z: number) {
+  return lateral > -(track.halfWidthAt(s) + keepOutsideAt(track, s)) || inEastValley(x, z);
+}
+
 export function iwakuraLayout(track: CourseTrack): VenueLayout {
   const half = track.def.trackWidth / 2;
   return {
-    margin: Math.ceil(half + KEEP_OUTSIDE + 2),
+    margin: Math.ceil(half + KEEP_MOUNTAIN + 2),
     footprint: [],
-    keep: (s, lateral) => lateral > -(track.halfWidthAt(s) + KEEP_OUTSIDE),
+    keep: (s, lateral, x, z) => keepAt(track, s, lateral, x, z),
   };
 }
 
@@ -212,15 +232,22 @@ export function buildIwakuraVenue(track: CourseTrack, topAt: TopAt, bounds: { mi
   // 家を置かない所：メインスタンドとその裏・ゴール前（リプレイのカメラ）・狐坂の山（トンネルの前後）・キャンパス・池・グラウンド
   const nearMountain = (s: number, lateral: number) =>
     inRange(s, [ZONE.tunnel[0] - MOUNTAIN_CLEAR_M, ZONE.tunnel[1] + MOUNTAIN_CLEAR_M]) || mountain.contains(s, lateral);
+  // 山道のまわり（中心から約 110 ブロック以内）には家を置かない
+  const mtnPts: { x: number; z: number }[] = [];
+  for (let m = ZONE.mountainRoad[0]; m <= ZONE.mountainRoad[1]; m += 10) {
+    const f = track.frameAt(m / mpb, 0).position;
+    mtnPts.push({ x: f.x, z: f.z });
+  }
+  const nearMountainRoad = (x: number, z: number) => mtnPts.some((q) => Math.abs(q.x - x) < 110 && Math.abs(q.z - z) < 110 && Math.hypot(q.x - x, q.z - z) < 110);
   const avoid = (x: number, z: number) => {
     const p = track.project(x, z);
     if (p.lateral < 0 && Math.abs(track.diff(p.s, st.centerS)) < st.length / 2 + 12 && -p.lateral < st.offset + 36) return true;
     if (Math.abs(track.diff(p.s, track.def.finishS)) < 30 && p.lateral < 0 && -p.lateral < half + 30) return true;
-    if (nearMountain(p.s, p.lateral)) return true;
+    if (nearMountain(p.s, p.lateral) || inRange(p.s, ZONE.mountainRoad) || inEastValley(x, z) || nearMountainRoad(x, z)) return true;
     return inCampus(x, z) || inStation(x, z) || nearSchool(x, z) || onIwakuraDori(x, z) || inPond(x, z, 6) || inField(x, z, 4);
   };
   // 住宅街：外側の帯と、東側〜北山通の内側の沿道
-  const outside = buildCity(track, topAt, occ, avoid, { from: CITY.from, to: CITY.to, keep: KEEP_OUTSIDE, chunk: 48, seed: 511, name: 'iwakura-town' });
+  const outside = buildCity(track, topAt, occ, avoid, { from: CITY.from, to: CITY.to, keep: KEEP_OUTSIDE, chunk: 48, seed: 511, name: 'iwakura-town', kyoto: true });
   const inside = buildCity(track, topAt, occ, avoid, {
     from: CITY.from,
     to: 24,
@@ -230,9 +257,18 @@ export function buildIwakuraVenue(track: CourseTrack, topAt: TopAt, bounds: { mi
     chunk: 48,
     seed: 733,
     name: 'iwakura-town-inside',
+    kyoto: true,
   });
   group.add(outside.group, inside.group);
 
+  // 国際会館・プリンス棟のまわりには木を寄せない
+  const clearAround = (obj: THREE.Object3D, pad: number) => {
+    obj.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(obj);
+    return (x: number, z: number) => x > b.min.x - pad && x < b.max.x + pad && z > b.min.z - pad && z < b.max.z + pad;
+  };
+  const nearKaikan = clearAround(kaikan.group, 10);
+  const nearPrince = clearAround(prince.group, 6);
   // 内馬場：宝が池公園の山（丘と森）。コース・ピット・スクリーン・池・グラウンド・沿道の家から離す
   const ok = (x: number, z: number, minEdge: number) => {
     if (!track.insideLoop(x, z)) return false;
@@ -241,12 +277,38 @@ export function buildIwakuraVenue(track: CourseTrack, topAt: TopAt, bounds: { mi
     const pl = track.pitLateralAt(p.s);
     if (pl !== null && p.lateral < pl + pit.width / 2 + 14) return false;
     if (mountain.contains(p.s, p.lateral) || inCampus(x, z) || inStation(x, z) || onIwakuraDori(x, z)) return false;
+    if (nearKaikan(x, z) || nearPrince(x, z)) return false;
     return !inPond(x, z, 5) && !inField(x, z, 3);
   };
   // 宝が池公園の大きな山（内馬場の森の大部分を覆う）。ふもとの残りに森
-  const infieldMountain = buildInfieldMountain(topAt, bounds, (x, z) => ok(x, z, 14) && !nearSchool(x, z) && occ.free(x, z, 0, 4, 4, 0));
+  // 山道の外側（東）も山にする（地面を描く範囲の外は山を置かないが、山すそにもしない）
+  const classify = (x: number, z: number): 0 | 1 | 2 => {
+    if (nearSchool(x, z) || !occ.free(x, z, 0, 4, 4, 0) || nearOldRoad(x, z, 8)) return 0;
+    if (track.insideLoop(x, z)) return ok(x, z, inRoadZone(x, z) ? 7 : 14) ? 1 : 0;
+    const p = track.project(x, z);
+    if (!inRange(p.s, ZONE.mountainRoad) && !inEastValley(x, z)) return 0;
+    const away = -p.lateral - track.halfWidthAt(p.s);
+    if (away < 7) return 0;
+    return keepAt(track, p.s, p.lateral, x, z) ? 1 : 2;
+  };
+  // 山道のそばは山すそを短くして、山を切り開いた切り通しのように
+  const inRoadZone = (x: number, z: number) => {
+    const p = track.project(x, z);
+    return inRange(p.s, ZONE.mountainRoad) && Math.abs(p.lateral) - track.halfWidthAt(p.s) < 70;
+  };
+  const infieldMountain = buildInfieldMountain(topAt, bounds, classify, (x, z) => (inRoadZone(x, z) ? 3 : BIG_MOUNTAIN.foot));
   group.add(infieldMountain.group);
-  const forest = buildForest(track, topAt, bounds, occ, (x, z, e) => ok(x, z, e) && infieldMountain.heightAt(x, z) < 1, [], rand);
+  // 走らない旧道（三宅八幡〜宝ヶ池駅〜北山通）。谷底に景観として残す
+  const oldRoad = buildOldRoad(track, topAt, (x, z) => {
+    const p = track.project(x, z);
+    return keepAt(track, p.s, p.lateral, x, z);
+  });
+  group.add(oldRoad.group);
+  const forest = buildForest(track, topAt, bounds, occ, (x, z, e) => ok(x, z, e) && infieldMountain.heightAt(x, z) < 1, [], rand, {
+    conifer: AUTUMN.evergreen,
+    broad: [...AUTUMN.maple, ...AUTUMN.ginkgo],
+    broadChance: 0.5,
+  });
   group.add(forest.group);
 
   const faders = [
@@ -257,6 +319,7 @@ export function buildIwakuraVenue(track: CourseTrack, topAt: TopAt, bounds: { mi
     ...outside.faders,
     ...inside.faders,
     ...infieldMountain.faders,
+    ...oldRoad.faders,
     ...forest.faders,
   ];
 
@@ -333,7 +396,7 @@ export function buildIwakuraVenue(track: CourseTrack, topAt: TopAt, bounds: { mi
 // ---------------------------------------------------------------- 宝が池公園の大きな山
 
 /** 山の高さ（ブロック）と、ふもとの平らな幅・山すその長さ（ブロック。山を置けない所からの距離） */
-const BIG_MOUNTAIN = { peak: 50, foot: 20, rise: 85, cell: 6, step: 3, chunk: 24 };
+const BIG_MOUNTAIN = { peak: 55, foot: 16, rise: 48, cell: 6, step: 4, chunk: 36 };
 
 /**
  * 内馬場の森の大部分を覆う大きな山。置けない所（コース・ピット・国際会館・池・駅前・学校など）からの距離で高さを決め、
@@ -343,16 +406,21 @@ const BIG_MOUNTAIN = { peak: 50, foot: 20, rise: 85, cell: 6, step: 3, chunk: 24
 function buildInfieldMountain(
   topAt: (x: number, z: number) => number,
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
-  canRise: (x: number, z: number) => boolean,
+  classify: (x: number, z: number) => 0 | 1 | 2,
+  footAt: (x: number, z: number) => number,
 ): { group: THREE.Group; faders: FadeUnit[]; heightAt: (x: number, z: number) => number } {
   const M = BIG_MOUNTAIN;
   const nx = Math.ceil((bounds.maxX - bounds.minX) / M.cell) + 1;
   const nz = Math.ceil((bounds.maxZ - bounds.minZ) / M.cell) + 1;
   // 置けない所からの距離（ブロック）：8 方向の距離変換（2 回なめる）
+  // 0 = 置けない所（山すその起点）、1 = 山にする所、2 = 地面を描かない所（山すその起点にはしないが、山も置かない）
   const dist = new Float32Array(nx * nz);
+  const kind = new Uint8Array(nx * nz);
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
-      dist[j * nx + i] = canRise(bounds.minX + i * M.cell, bounds.minZ + j * M.cell) ? 1e9 : 0;
+      const k = classify(bounds.minX + i * M.cell, bounds.minZ + j * M.cell);
+      kind[j * nx + i] = k;
+      dist[j * nx + i] = k === 0 ? 0 : 1e9;
     }
   }
   const D1 = M.cell;
@@ -390,12 +458,13 @@ function buildInfieldMountain(
     const u = fx - i;
     const v = fz - j;
     const d = (a: number, b: number) => Math.min(dist[b * nx + a], 1e4);
-    // まわりの 4 点のどれかが置けない所なら山にしない
+    // まわりの 4 点のどれかが置けない所・地面のない所なら山にしない
     if (Math.min(d(i, j), d(i + 1, j), d(i, j + 1), d(i + 1, j + 1)) <= 0) return 0;
+    if (kind[j * nx + i] === 2 || kind[j * nx + i + 1] === 2 || kind[(j + 1) * nx + i] === 2 || kind[(j + 1) * nx + i + 1] === 2) return 0;
     return (d(i, j) * (1 - u) + d(i + 1, j) * u) * (1 - v) + (d(i, j + 1) * (1 - u) + d(i + 1, j + 1) * u) * v;
   };
   const heightAt = (x: number, z: number) => {
-    const d = distAt(x, z) - M.foot;
+    const d = distAt(x, z) - footAt(x, z);
     if (d <= 0) return 0;
     const t = Math.min(1, d / M.rise);
     const smooth = t * t * (3 - 2 * t);
@@ -403,16 +472,50 @@ function buildInfieldMountain(
     return M.peak * smooth * n;
   };
 
+  // 山の土台：地面の高さを広くならした面（山道の路面の高さ〜まわりの低い地面をなめらかにつなぐ。山の中に崖を作らない）
+  const g0 = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) g0[j * nx + i] = topAt(bounds.minX + i * M.cell, bounds.minZ + j * M.cell);
+  const R = 5;
+  const blur = (src: Float32Array, horizontal: boolean) => {
+    const dst = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        let sum = 0;
+        let n = 0;
+        for (let k = -R; k <= R; k++) {
+          const a = horizontal ? i + k : i;
+          const b = horizontal ? j : j + k;
+          if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+          sum += src[b * nx + a];
+          n++;
+        }
+        dst[j * nx + i] = sum / n;
+      }
+    }
+    return dst;
+  };
+  const base0 = blur(blur(blur(blur(g0, true), false), true), false);
+  const baseAt = (x: number, z: number) => {
+    const fx = Math.max(0, Math.min(nx - 1.001, (x - bounds.minX) / M.cell));
+    const fz = Math.max(0, Math.min(nz - 1.001, (z - bounds.minZ) / M.cell));
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const u = fx - i;
+    const v = fz - j;
+    const b = (a: number, c: number) => base0[c * nx + a];
+    return (b(i, j) * (1 - u) + b(i + 1, j) * u) * (1 - v) + (b(i, j + 1) * (1 - u) + b(i + 1, j + 1) * u) * v;
+  };
   const rand = seededRandom(1966);
   const chunks = new Map<string, { boxes: Boxes; x0: number; x1: number; z0: number; z1: number; y0: number; y1: number }>();
-  const greens = [0x5a8c3e, 0x52823a, 0x4c7a34, 0x467232, 0x3f6a2e];
-  const conifer = [0x1f4f2a, 0x24572e, 0x2d6236, 0x1a4524];
+  // 秋の山：山肌は枯れ草色まじり、木は紅葉・黄葉と常緑が混ざる
+  const greens = AUTUMN.slope;
+  const conifer = AUTUMN.evergreen;
   for (let z = bounds.minZ; z < bounds.maxZ; z += M.step) {
     for (let x = bounds.minX; x < bounds.maxX; x += M.step) {
       const h = heightAt(x, z);
       if (h < 0.6) continue;
       const ground = topAt(x, z);
-      const top = ground + Math.round(h * 2) / 2;
+      const top = Math.round((Math.max(ground, baseAt(x, z)) + h) * 2) / 2;
       const base = ground - 0.5;
       const key = `${Math.floor(x / M.chunk)},${Math.floor(z / M.chunk)}`;
       let c = chunks.get(key);
@@ -429,13 +532,13 @@ function buildInfieldMountain(
       c.boxes.add(x, (base + top) / 2, z, M.step + 0.1, top - base, M.step + 0.1, 0, shade);
       let ty = top;
       // 山を覆う木（針葉樹が多く、ところどころ広葉樹）
-      if (!rock && rand() < 0.42) {
+      if (!rock && rand() < 0.4) {
         const k = 0.8 + rand() * 0.6;
         const tx = x + (rand() - 0.5) * 1.2;
         const tz = z + (rand() - 0.5) * 1.2;
         c.boxes.add(tx, top + 1.1 * k, tz, 0.6 * k, 2.2 * k, 0.6 * k, 0, 0x5a3f28);
-        if (rand() < 0.25) {
-          c.boxes.add(tx, top + 3.8 * k, tz, 3.4 * k, 3.2 * k, 3.4 * k, rand(), rand() < 0.5 ? 0x3f7f3a : 0x4a8a3e);
+        if (rand() < 0.55) {
+          c.boxes.add(tx, top + 3.8 * k, tz, 3.4 * k, 3.2 * k, 3.4 * k, rand(), autumnLeaf(rand));
           ty = top + 5.6 * k;
         } else {
           const col = conifer[Math.floor(rand() * conifer.length)];

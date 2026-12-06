@@ -318,6 +318,72 @@ export interface CityOptions {
   /** 乱数の種 */
   seed?: number;
   name?: string;
+  /**
+   * 京都の街並み（高さ制限）：中高層のビルを置かず、低層の和風住宅・町家・瓦屋根の建物だけにする（岩倉）。
+   * 省略時は東京（府中）の街並み
+   */
+  kyoto?: boolean;
+}
+
+/** 京都の低層の建物の色 */
+const KYOTO = {
+  plaster: [0xece6d6, 0xe3dccb, 0xd9cfb8, 0xf1ece0],
+  wood: [0x4a3424, 0x5a3e2a, 0x3d2b1f, 0x6b4a32],
+  tile: [0x4e5257, 0x5a5e63, 0x464a4f],
+};
+
+/**
+ * 京都の低層の建物（高さ約 4〜8 ブロック）。house = 瓦屋根の和風住宅（漆喰の壁・木の腰板・板塀）、
+ * apartment = 町家（通りに面した格子の 2 階建て・1 階の庇）、office = 大きな瓦屋根の屋敷（二重の屋根）
+ */
+function kyotoBuilding(
+  at: (ox: number, oy: number, oz: number, bw: number, bh: number, bd: number, color: number, tiltX?: number) => void,
+  kind: 'house' | 'apartment' | 'office',
+  w: number,
+  d: number,
+  rand: () => number,
+  pick: <T>(a: readonly T[]) => T,
+) {
+  const plaster = pick(KYOTO.plaster);
+  const wood = pick(KYOTO.wood);
+  const tile = pick(KYOTO.tile);
+  const roof = (y: number, rw: number, rd: number, pitch = 0.42) => {
+    const slab = rd / 2 / Math.cos(pitch) + 0.5;
+    const rise = (Math.tan(pitch) * rd) / 4;
+    for (const side of [-1, 1]) at(0, y + rise - 0.25, (side * rd) / 4, rw + 0.9, 0.3, slab, tile, side * pitch);
+    at(0, y + rise * 2 - 0.35, 0, rw + 0.6, 0.35, 0.5, 0x3a3d41); // 棟
+  };
+  if (kind === 'apartment') {
+    // 町家：2 階建て。1 階は木の格子と庇、2 階は低い虫籠窓の漆喰
+    const h1 = 2.8;
+    const h2 = 2.2;
+    at(0, 0, 0, w, h1, d, wood);
+    for (let x = -w / 2 + 0.4; x < w / 2; x += 0.5) at(x, 0.3, d / 2 + 0.06, 0.12, h1 - 0.6, 0.1, 0x2e2018); // 格子
+    at(0, h1, 0, w, h2, d * 0.92, plaster);
+    for (const x of [-w / 4, w / 4]) at(x, h1 + 0.7, d * 0.46 + 0.05, w * 0.28, 0.6, 0.1, 0x3a2a1e); // 虫籠窓
+    at(0, h1 - 0.1, d / 2 + 0.6, w + 0.2, 0.25, 1.4, tile, 0.25); // 1 階の庇
+    roof(h1 + h2, w, d * 0.92);
+  } else if (kind === 'office') {
+    // 屋敷：大きな平屋に二重の瓦屋根
+    const h = 3.6;
+    at(0, 0, 0, w, 0.7, d, 0x8a8478); // 基壇
+    at(0, 0.7, 0, w, h - 0.7, d, plaster);
+    at(0, 0.7, 0, w + 0.1, 1.2, d + 0.1, wood); // 腰板
+    roof(h, w, d, 0.4);
+    at(0, h + 1.3, 0, w * 0.5, 1.1, d * 0.5, plaster);
+    roof(h + 2.4, w * 0.5, d * 0.5, 0.45);
+  } else {
+    // 和風住宅：1〜2 階、漆喰の壁と木の腰板・柱、瓦の切妻屋根、通り側に低い板塀
+    const two = rand() < 0.55;
+    const h = two ? 5.4 : 3.2;
+    at(0, 0, 0, w, h, d, plaster);
+    at(0, 0, 0, w + 0.1, 1.1, d + 0.1, wood);
+    for (const x of [-w / 2 + 0.2, w / 2 - 0.2]) at(x, 0, d / 2 + 0.05, 0.3, h, 0.15, wood); // 柱
+    at(0, h * 0.5, d / 2 + 0.06, w * 0.5, 0.9, 0.1, 0x4e5a64); // 窓
+    if (two) at(0, 2.7, d / 2 + 0.4, w + 0.3, 0.2, 0.9, tile, 0.2); // 1 階の庇
+    roof(h, w, d);
+    if (rand() < 0.6) at(0, 0, d / 2 + 1.4, w * 0.9, 1.5, 0.2, wood); // 板塀
+  }
 }
 
 /**
@@ -349,10 +415,14 @@ export function buildCity(
       let ch = chunks.get(key);
       if (!ch) chunks.set(key, (ch = { boxes: new Boxes(), obbs: [] }));
       parts = ch.boxes;
-      ch.obbs.push({ x: cx, z: cz, rot, hw: w / 2 + 0.6, hd: d / 2 + 1, y0: base - 1, y1: base + (kind === 'house' ? 9 : kind === 'apartment' ? 22 : 38) });
+      ch.obbs.push({ x: cx, z: cz, rot, hw: w / 2 + 0.6, hd: d / 2 + 1, y0: base - 1, y1: base + (opts.kyoto ? 10 : kind === 'house' ? 9 : kind === 'apartment' ? 22 : 38) });
     }
     const at = (ox: number, oy: number, oz: number, bw: number, bh: number, bd: number, color: number, tiltX = 0) =>
       parts.add(cx + ox * c + oz * s, base + oy + bh / 2, cz - ox * s + oz * c, bw, bh, bd, rot, color, tiltX);
+    if (opts.kyoto) {
+      kyotoBuilding(at, kind, w, d, rand, pick);
+      return;
+    }
     const wall = pick(CITY_WALLS);
     if (kind === 'house') {
       const h = 3.5 + rand() * 2.5;

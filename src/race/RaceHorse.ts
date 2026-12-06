@@ -396,7 +396,8 @@ export class RaceHorse {
   /** 能力値・蹄鉄・スタミナ・勾配を反映した、現在の最高速度（ムチ込み） */
   topSpeed(condition: TrackCondition): number {
     const st = this.entry.horse.stats;
-    let top = C.topSpeedBase + st.speed * C.topSpeedPerStat;
+    const pace = this.track.def.pace;
+    let top = (C.topSpeedBase + st.speed * C.topSpeedPerStat) * (pace?.topSpeed ?? 1);
     top *= this.abilityFactor;
     // 馬場適性・体調
     top *= this.fit.speed;
@@ -404,7 +405,7 @@ export class RaceHorse {
     if (this.stamina < C.staminaTiredThreshold) {
       top *= 1 - C.staminaTiredPenalty * (1 - this.stamina / C.staminaTiredThreshold);
     }
-    const slopeEffect = C.slopeEffectBase - st.power * C.slopeEffectPerStat;
+    const slopeEffect = (C.slopeEffectBase - st.power * C.slopeEffectPerStat) * (pace?.slope ?? 1);
     top *= Math.min(1.15, Math.max(0.8, 1 - this.track.slopeAt(this.s) * slopeEffect));
     // ムチ：脚質（差し・追込ほど伸びる）と疲れ具合で効きが変わる
     if (this.whipBoost > 0) top *= 1 + (C.whipBoostBase + st.intelligence * C.whipBoostPerStat) * this.whipPower * this.style.whipPower * this.windWhipFactor;
@@ -525,7 +526,7 @@ export class RaceHorse {
       }
     }
 
-    let accel = (C.accelBase + st.power * C.accelPerStat) * this.fit.accel;
+    let accel = (C.accelBase + st.power * C.accelPerStat) * this.fit.accel * (track.def.pace?.accel ?? 1);
     if (this.whipBoost > 0) accel *= 1 + (C.whipAccelMultiplier - 1) * this.whipPower * this.style.whipPower;
     if (this.finalKick > 0) accel *= C.kickAccelMultiplier;
     if (this.startBoost > 0) accel *= C.rocketAccelMultiplier;
@@ -550,7 +551,7 @@ export class RaceHorse {
 
     // --- スタミナ ---
     if (canRace && !this.finished) {
-      const baseTop = C.topSpeedBase + st.speed * C.topSpeedPerStat;
+      const baseTop = (C.topSpeedBase + st.speed * C.topSpeedPerStat) * (track.def.pace?.topSpeed ?? 1);
       const drainK = C.staminaDrainBase - st.stamina * C.staminaDrainPerStat;
       // 馬群に追いつく上乗せ（catchUp）の分の速さではスタミナを使わない
       let rate = drainK * (this.speed / (baseTop * (1 + this.catchUp)) - C.staminaCruiseRatio);

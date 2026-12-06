@@ -70,6 +70,32 @@ export class CourseTrack {
     if (gap > 0.5) console.warn(`[CourseTrack] コースが閉じていません（誤差 ${gap.toFixed(2)}）`);
     // 最後の点は始点と同じなので捨てる
     for (const arr of [this.ss, this.xs, this.zs, this.dxs, this.dzs, this.ks]) arr.pop();
+    this.cornerLimits = this.buildCornerLimits();
+  }
+
+  /** カーブの速度の上限（m/s。def.pace.cornerGrip がある時だけ。手前からブレーキの曲線で下げてある） */
+  private readonly cornerLimits: Float32Array | null;
+
+  private buildCornerLimits(): Float32Array | null {
+    const grip = this.def.pace?.cornerGrip;
+    if (!grip) return null;
+    const n = this.ks.length;
+    const mpb = this.def.metersPerBlock;
+    const lim = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const kPerM = Math.abs(this.ks[i]) / mpb;
+      lim[i] = kPerM > 1e-6 ? Math.sqrt(grip / kPerM) : 1e3;
+    }
+    // 後ろから前へ（1 周をまたいで 2 回）なめて、カーブの手前は減速が間に合う速さに（4.5 m/s² = 速度制限の区間と同じブレーキ）
+    const DECEL = 4.5;
+    for (let pass = 0; pass < 2 * n; pass++) {
+      const i = (2 * n - 1 - pass) % n;
+      const j = (i + 1) % n;
+      const ds = (j === 0 ? this.length - this.ss[i] : this.ss[j] - this.ss[i]) * mpb;
+      const v = Math.sqrt(lim[j] * lim[j] + 2 * DECEL * ds);
+      if (v < lim[i]) lim[i] = v;
+    }
+    return lim;
   }
 
   /** ラチ（柵）の中心の横位置（内ラチは +、外ラチは -）。いちばん広い所（ホームストレート）の値 */
@@ -99,9 +125,9 @@ export class CourseTrack {
    */
   speedLimitAt(s: number, decel = 4.5): number {
     const zones = this.def.speedZones;
-    if (!zones) return Infinity;
+    let lim = this.cornerLimits ? this.cornerLimits[this.indexAt(s).i] : Infinity;
+    if (!zones) return lim;
     const mpb = this.def.metersPerBlock;
-    let lim = Infinity;
     for (const z of zones) {
       const ahead = this.diff(z.s0, s) * mpb; // 入口までの距離（m。過ぎていれば負）
       const inside = this.diff(s, z.s0) >= 0 && this.diff(s, z.s1) <= 0;

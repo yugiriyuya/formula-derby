@@ -229,13 +229,15 @@ export class AIController {
 
   /**
    * 目標の横位置の限界：衝突限界から 1m 内側。道幅が場所で変わるコースでは、この先 50m の中でいちばん狭い所に合わせて
-   * 早めに寄せておく（どこも同じ幅のコースでは今の場所の値と同じ）。この先 50m まで見る
+   * 早めに寄せておく（どこも同じ幅のコースでは今の場所の値と同じ）。この先 50m（速いコースは速さに合わせて長く）まで見る
    */
   private safeLimit(): number {
     const h = this.horse;
     const mpb = h.track.def.metersPerBlock;
     let lim = h.crashLimit;
-    if (h.track.def.widths) for (let d = 5; d <= 50; d += 5) lim = Math.min(lim, h.crashLimitAt(h.s + d / mpb));
+    // 速いコース（def.pace.topSpeed）では、同じ時間の余裕で寄せられるよう見る距離を速さに合わせて延ばす（ほかのコースは 50m のまま）
+    const reach = 50 * (h.track.def.pace?.topSpeed ?? 1);
+    if (h.track.def.widths) for (let d = 5; d <= reach; d += 5) lim = Math.min(lim, h.crashLimitAt(h.s + d / mpb));
     return lim - 1 / mpb;
   }
 

@@ -156,6 +156,14 @@ export function hillTopAt(hills: readonly Hill[], x: number, z: number): number 
 
 // ---------------------------------------------------------------- 森
 
+/** 森の色（省略時はスパの常緑の森）。岩倉の秋の森は紅葉・黄葉を混ぜる */
+export interface ForestPalette {
+  conifer?: number[];
+  broad?: number[];
+  /** 広葉樹の割合 */
+  broadChance?: number;
+}
+
 /**
  * 針葉樹（ときどき広葉樹）の森。コースから離れるほど背が高い。区画（CHUNK）ごとに 1 つのメッシュにまとめ、
  * カメラと馬の間に入った区画だけ透かす
@@ -168,9 +176,12 @@ export function buildForest(
   ok: (x: number, z: number, minEdge: number) => boolean,
   hills: readonly Hill[],
   rand: () => number,
+  palette: ForestPalette = {},
 ): { group: THREE.Group; faders: FadeUnit[] } {
   const chunks = new Map<string, { boxes: Boxes; obbs: Obb[] }>();
-  const conifer = [0x1f4f2a, 0x24572e, 0x2d6236, 0x1a4524];
+  const conifer = palette.conifer ?? [0x1f4f2a, 0x24572e, 0x2d6236, 0x1a4524];
+  const broad = palette.broad ?? [0x3f7f3a];
+  const broadChance = palette.broadChance ?? 0.15;
   const area = (bounds.maxX - bounds.minX) * (bounds.maxZ - bounds.minZ);
   const attempts = Math.round(area / 7);
   for (let i = 0; i < attempts; i++) {
@@ -189,9 +200,9 @@ export function buildForest(
     if (!chunk) chunks.set(key, (chunk = { boxes: new Boxes(), obbs: [] }));
     const b = chunk.boxes;
     b.add(x, y + 1.2 * k, z, 0.6 * k, 2.4 * k, 0.6 * k, 0, 0x5a3f28);
-    if (rand() < 0.15) {
+    if (rand() < broadChance) {
       // 広葉樹
-      b.add(x, y + 4.2 * k, z, 3.6 * k, 3.4 * k, 3.6 * k, rand(), 0x3f7f3a);
+      b.add(x, y + 4.2 * k, z, 3.6 * k, 3.4 * k, 3.6 * k, rand(), broad.length > 1 ? broad[Math.floor(rand() * broad.length)] : broad[0]);
       chunk.obbs.push({ x, z, rot: 0, hw: 2.6 * k, hd: 2.6 * k, y0: y, y1: y + 6.2 * k });
     } else {
       const c = conifer[Math.floor(rand() * conifer.length)];
