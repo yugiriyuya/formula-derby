@@ -25,6 +25,8 @@ export interface ConstructorEdit {
   name?: string;
   /** ピットクルーの腕（1〜10） */
   pitCrew?: number;
+  /** 調整力（1〜10）：所属馬のパドックの体調の出やすさ */
+  conditioning?: number;
 }
 
 export interface GameEdits {
@@ -77,13 +79,14 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const stat = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(clamp(v, 1, 10)) : fallback);
 const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20) : fallback);
 
-/** 起動時に出走表へ反映する（名前・能力値・脚質・馬場適性・ピットクルー） */
+/** 起動時に出走表へ反映する（名前・能力値・脚質・馬場適性・ピットクルー・調整力） */
 export function applyEdits(e: GameEdits) {
   for (const c of CONSTRUCTORS) {
     const ed = e.constructors[c.id];
     if (!ed) continue;
     c.name = text(ed.name, c.name);
     c.pitCrew = stat(ed.pitCrew, c.pitCrew);
+    c.conditioning = stat(ed.conditioning, c.conditioning);
   }
   for (const en of ENTRIES) {
     const ed = e.entries[en.id];

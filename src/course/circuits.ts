@@ -8,8 +8,8 @@ import { defineCourse } from './builder';
 
 export const INTERLAGOS = defineCourse({
   id: 'interlagos',
-  name: 'インテルラゴス・芝（左回り）',
-  shortName: 'インテルラゴス 芝',
+  name: 'インテルラゴス（左回り）',
+  shortName: 'インテルラゴス',
   description: '左回り・約1,910m。セナのS字の下りと中低速の切り返し、最後は急な登り坂からホームストレートへ',
   direction: 'left',
   trackWidth: 30,

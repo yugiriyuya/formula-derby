@@ -20,8 +20,8 @@ import { defineCourse } from './builder';
  */
 export const IWAKURA = defineCourse({
   id: 'iwakura',
-  name: '岩倉・芝（右回り）',
-  shortName: '岩倉',
+  name: '岩倉(特別コース)（右回り）',
+  shortName: '岩倉(特別コース)',
   description:
     '右回り・約2,670m。秋の岩倉。国際会館前から岩倉通を越えて同志社の南門をくぐり、イチョウ並木の校内から北門へ。三宅八幡口で右へ折れて紅葉の山道をジグザグに上り下りし、北山通へ駆け下りる。松ヶ崎で折り返し、狐坂の急な上りと山のトンネルで国際会館前へ戻る',
   direction: 'right',

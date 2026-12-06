@@ -2033,10 +2033,13 @@ body.betting #spectator-panel {
 #title-screen h1 em {
   font-style: italic;
   color: transparent;
-  background: linear-gradient(180deg, #fff1b8 0%, #ffd23a 45%, #c8901a 100%);
+  /* 明るいブライトイエロー〜ゴールド（暗い背景でもくっきり華やかに）。
+     h1 の text-shadow を受け継ぐと、透明な文字の下の影がグラデーションの上に重なって暗くくすむので消す（影は filter で付ける） */
+  text-shadow: none;
+  background: linear-gradient(180deg, #fffde8 0%, #fff25a 32%, #ffd81a 62%, #ffb800 100%);
   -webkit-background-clip: text;
   background-clip: text;
-  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 18px rgba(255, 214, 40, 0.45));
 }
 #title-screen .logo-stripe {
   width: min(560px, 60vw);
@@ -3395,4 +3398,198 @@ body.practice-done #center-msg {
   color: #ffd23a;
   font-weight: 800;
   letter-spacing: 0.08em;
+}
+
+/* ---------------------------------------------------------------- 遊び方ガイド（初回・エディットから） */
+#howto-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.66);
+}
+#howto-screen.show {
+  display: flex;
+}
+#howto-screen .howto-box {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 96vw);
+  max-height: min(680px, calc(100vh - 24px));
+  color: #fff;
+  background: rgba(12, 16, 22, 0.97);
+  border: 3px solid #3a4658;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+#howto-screen .howto-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 16px 8px;
+  border-bottom: 3px solid #e10600;
+}
+#howto-screen .howto-head b {
+  font-size: 20px;
+  font-style: italic;
+  letter-spacing: 1px;
+  color: #ffd23a;
+}
+#howto-screen .howto-head span {
+  font-size: 15px;
+  font-weight: bold;
+}
+#howto-screen .howto-x {
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 20px;
+  line-height: 1.2;
+  color: #ccc;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+#howto-screen .howto-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px 0;
+}
+#howto-screen .howto-tabs button {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: #ccc;
+  background: #2a2f38;
+  border: 2px solid #555;
+  cursor: pointer;
+}
+#howto-screen .howto-tabs button.active {
+  color: #fff;
+  background: #6b4a12;
+  border-color: #ffd23a;
+}
+#howto-screen .howto-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 18px 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+#howto-screen .howto-body h3 {
+  margin: 14px 0 6px;
+  padding-left: 8px;
+  font-size: 14.5px;
+  color: #ffd23a;
+  border-left: 4px solid #e10600;
+}
+#howto-screen .howto-body p,
+#howto-screen .howto-body ul,
+#howto-screen .howto-body ol {
+  margin: 4px 0;
+}
+#howto-screen .howto-body ul,
+#howto-screen .howto-body ol {
+  padding-left: 22px;
+}
+#howto-screen .howto-body li {
+  margin: 2px 0;
+}
+#howto-screen .howto-keys {
+  width: 100%;
+  margin: 4px 0;
+  border-collapse: collapse;
+}
+#howto-screen .howto-keys td {
+  padding: 4px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid #2c3440;
+}
+#howto-screen .howto-keys td:first-child {
+  width: 42%;
+  white-space: nowrap;
+}
+#howto-screen kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 5px;
+  font: bold 12px/18px system-ui, sans-serif;
+  text-align: center;
+  color: #fff;
+  background: #2a2f38;
+  border: 1px solid #6b7686;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+}
+#howto-screen .howto-tip {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: #d8dee8;
+  background: rgba(255, 210, 58, 0.08);
+  border-left: 3px solid #ffd23a;
+}
+#howto-screen .howto-courses li b {
+  color: #ffe36a;
+}
+#howto-screen .shoe {
+  padding: 0 6px;
+  border-radius: 3px;
+}
+#howto-screen .shoe.soft {
+  background: #e8463a;
+}
+#howto-screen .shoe.hard {
+  color: #222;
+  background: #f2f2f2;
+}
+#howto-screen .shoe.rain {
+  background: #3a8de8;
+}
+#howto-screen .howto-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid #2c3440;
+}
+#howto-screen .howto-foot button {
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 13px;
+  color: #fff;
+  background: #2a2f38;
+  border: 2px solid #555;
+  cursor: pointer;
+}
+#howto-screen .howto-foot button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#howto-screen .howto-foot .howto-page {
+  min-width: 48px;
+  font-size: 12px;
+  text-align: center;
+  color: #aaa;
+}
+#howto-screen .howto-foot .howto-close {
+  margin-left: auto;
+  font-weight: bold;
+  background: #b30500;
+  border-color: #e10600;
+}
+#edit-screen .edit-help {
+  margin-right: auto;
+  color: #ffe36a;
+  border-color: #ffd23a;
+}
+@media (max-width: 560px) {
+  #howto-screen .howto-keys td:first-child {
+    width: auto;
+    white-space: normal;
+  }
+  #howto-screen .howto-foot .howto-page {
+    display: none;
+  }
 }

@@ -25,6 +25,7 @@ import { OddsTrials, TRIAL_CONFIG } from './betting/trials';
 import { blendTrials } from './betting/odds';
 import { Bankroll, settleBets, yen, type Bet, type BetReport } from './betting/bank';
 import { EditScreen } from './ui/EditScreen';
+import { HowToPlay } from './ui/HowToPlay';
 import { aiFactor, applyEdits, loadEdits } from './data/edits';
 import { isFinished, loadSeries, newSeries, randomWind, recordRound, saveSeries, type SeriesState } from './race/Series';
 import { WeatherView } from './scene/WeatherView';
@@ -275,6 +276,8 @@ refreshBank();
 let currentBets: Bet[] = [];
 let betReport: BetReport | null = null;
 const editScreen = new EditScreen();
+// 遊び方ガイド（はじめてホームを開いた時に自動で出す。エディット画面のボタンからいつでも開き直せる）
+const howTo = new HowToPlay();
 const sfx = new Sfx();
 
 // 鳥瞰カメラ用の目印（チームカラーの丸。画面上で一定の大きさ）
@@ -1360,6 +1363,7 @@ refreshTitleSettings();
 
 // 設定（エディット）：保存したら読み込み直して出走表に反映
 onClick(document.getElementById('btn-edit')!, () => editScreen.show(edits));
+onClick(document.getElementById('edit-help')!, () => howTo.show());
 editScreen.onApply = () => reloadWithCourse(COURSE.id);
 editScreen.onControlMode = applyControlMode;
 // エディットの「コース下見」：今のコースならそのまま、違うコースなら読み込み直してから下見モードへ
@@ -1598,6 +1602,8 @@ if (initialMode === 'race' || initialMode === 'spectate') {
   // 確認用：?setup=race / spectate / series でレースセットアップ画面を開く
   const setup = params.get('setup');
   if (setup === 'race' || setup === 'spectate' || setup === 'series') openSetup(setup);
+  // はじめての人には遊び方ガイドを出す（ホームをそのまま開いた時だけ。確認用の ?nohelp=1 で出さない）
+  if (!go && !auto && !setup && !params.get('edit') && !params.has('nohelp') && appMode === 'title') howTo.showIfFirstVisit();
 }
 
 // --- Resize ---

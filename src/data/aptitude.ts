@@ -59,16 +59,34 @@ export const FORMS: { level: FormLevel; label: string; mark: string; weight: num
 ];
 export const formInfo = (level: FormLevel) => FORMS.find((f) => f.level === level)!;
 
-/** 当日の体調と気配コメントを抽選する */
-export function rollForm(rand: () => number = Math.random): { level: FormLevel; comment: string } {
+/**
+ * 所属コンストラクターの調整力（1〜10）で変えた、体調の出やすさ（合計 1）。
+ * 5.5 がちょうど標準（FORMS の weight のまま）。高いほど好調側へ寄って大きな崩れが減り（安定）、
+ * 低いほど不調側へ寄って両端（絶好調・不調）も出やすくなる（バラつき）
+ */
+export function formWeights(conditioning = 5.5): number[] {
+  const t = Math.min(1, Math.max(-1, (conditioning - 5.5) / 4.5)); // -1（調整力 1）〜 +1（調整力 10）
+  const w = FORMS.map((f) => {
+    let v = f.weight * Math.exp(0.55 * t * f.level); // 好調側 / 不調側へ寄せる
+    if (Math.abs(f.level) === 2) v *= t < 0 ? 1 - 0.5 * t : 1; // 調整力が低いほど両端（バラつき）を増やす
+    if (f.level < 0 && t > 0) v *= 1 - 0.35 * t; // 調整力が高いほど崩れ（やや不調・不調）をさらに減らす
+    return v;
+  });
+  const sum = w.reduce((a, b) => a + b, 0);
+  return w.map((v) => v / sum);
+}
+
+/** 当日の体調と気配コメントを抽選する（conditioning = 所属コンストラクターの調整力 1〜10。省略時は標準） */
+export function rollForm(rand: () => number = Math.random, conditioning = 5.5): { level: FormLevel; comment: string } {
+  const weights = formWeights(conditioning);
   let r = rand();
   let pick = FORMS[2];
-  for (const f of FORMS) {
-    if (r < f.weight) {
-      pick = f;
+  for (let i = 0; i < FORMS.length; i++) {
+    if (r < weights[i]) {
+      pick = FORMS[i];
       break;
     }
-    r -= f.weight;
+    r -= weights[i];
   }
   return { level: pick.level, comment: pick.comments[Math.floor(rand() * pick.comments.length)] };
 }

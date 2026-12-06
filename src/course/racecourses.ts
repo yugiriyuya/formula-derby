@@ -8,8 +8,8 @@ import { defineCourse } from './builder';
 
 export const KYOTO_OUTER = defineCourse({
   id: 'kyoto-outer',
-  name: '京都・芝外回り（右回り）',
-  shortName: '京都 芝外回り',
+  name: '京都（右回り）',
+  shortName: '京都',
   description: '右回り・約1,760m。きつい1〜2コーナーと、淀の坂を上り下りする大きな3〜4コーナー、約400mの直線',
   direction: 'right',
   trackWidth: 32,

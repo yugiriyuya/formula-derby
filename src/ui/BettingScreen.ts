@@ -260,7 +260,7 @@ export class BettingScreen {
           <td class="mk">${markBadge(this.forecastOf(h))}</td>
           <th class="hz"><span class="post-badge" style="background:${badge.bg};color:${badge.fg}">${h.postNumber}</span>
             <span class="sw" style="background:${hex(team.color)}"></span><b>${esc(h.entry.horse.name)}</b>${h === this.player ? '<span class="you">YOU</span>' : ''}
-            <small>${esc(team.name)}・${h.style.label}</small></th>
+            <small>${esc(team.name)}（調整力${team.conditioning}）・${h.style.label}</small></th>
           <td class="form">${formBadge(h)}</td>
           <td class="cmt">${esc(h.formComment)}</td>
           ${cells}
@@ -273,7 +273,7 @@ export class BettingScreen {
     const aptHead = APT_KINDS.map((k) => `<th class="${active.includes(k.id) ? 'on' : ''}">${k.label}</th>`).join('');
     this.paddockEl.innerHTML = `<table><thead><tr><th title="本紙の予想印">印</th><th class="hz">馬</th><th>体調</th><th class="cmt">パドック気配</th>${aptHead}<th>今日の<br>適性</th><th>単勝</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table>
-      <div class="paddock-note">体調は毎レース変わり、最高速・加速・スタミナの効率にわずかに影響します（絶好調 ◎ 〜 不調 ×）。馬場適性は S（得意）〜 D（苦手）、色付きの列が今日の馬場で効く適性です。
+      <div class="paddock-note">体調は毎レース変わり、最高速・加速・スタミナの効率にわずかに影響します（絶好調 ◎ 〜 不調 ×）。所属コンストラクターの調整力が高いほど好調で揃いやすく、低いほど不調・バラつきが出やすくなります。馬場適性は S（得意）〜 D（苦手）、色付きの列が今日の馬場で効く適性です。
         オッズにも体調と適性を織り込んでいます。<span class="dark-horse">穴</span>＝人気薄でも今日の馬場が得意で体調の良い馬。</div>`;
   }
 

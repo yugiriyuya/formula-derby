@@ -49,6 +49,11 @@ export interface ConstructorData {
   capColor: number;
   /** ピットクルーの腕（1〜10）。高いほど蹄鉄交換が速い */
   pitCrew: number;
+  /**
+   * 調整力（1〜10）。厩舎の仕上げのうまさ。高いほど所属馬のパドックの体調が好調〜安定して揃いやすく、
+   * 低いほど不調・バラつきが出やすい（rollForm）
+   */
+  conditioning: number;
 }
 
 export interface EntryData {
@@ -65,15 +70,15 @@ export interface EntryData {
  * 並び順 = ピットボックス（厩舎）の並び順。
  */
 export const CONSTRUCTORS: ConstructorData[] = [
-  { id: 'sunday', name: 'サンデー', nameEn: 'Sunday', color: 0xd83a3a, capColor: 0xffffff, pitCrew: 10 },
-  { id: 'carrot', name: 'キャロット', nameEn: 'Carrot', color: 0xf07c24, capColor: 0x1f3a8a, pitCrew: 8 },
-  { id: 'silk', name: 'シルク', nameEn: 'Silk', color: 0x8a3fd1, capColor: 0xf2c230, pitCrew: 9 },
-  { id: 'shadai', name: '社台', nameEn: 'Shadai', color: 0x2fae5a, capColor: 0xffffff, pitCrew: 4 },
-  { id: 'danox', name: 'ダノックス', nameEn: 'Danox', color: 0xf2c230, capColor: 0x222222, pitCrew: 1 },
-  { id: 'godolphin', name: 'ゴドルフィン', nameEn: 'Godolphin', color: 0x2f6fd8, capColor: 0xffd23a, pitCrew: 7 },
+  { id: 'sunday', name: 'サンデー', nameEn: 'Sunday', color: 0xd83a3a, capColor: 0xffffff, pitCrew: 10, conditioning: 9 },
+  { id: 'carrot', name: 'キャロット', nameEn: 'Carrot', color: 0xf07c24, capColor: 0x1f3a8a, pitCrew: 8, conditioning: 7 },
+  { id: 'silk', name: 'シルク', nameEn: 'Silk', color: 0x8a3fd1, capColor: 0xf2c230, pitCrew: 9, conditioning: 8 },
+  { id: 'shadai', name: '社台', nameEn: 'Shadai', color: 0x2fae5a, capColor: 0xffffff, pitCrew: 4, conditioning: 6 },
+  { id: 'danox', name: 'ダノックス', nameEn: 'Danox', color: 0xf2c230, capColor: 0x222222, pitCrew: 1, conditioning: 4 },
+  { id: 'godolphin', name: 'ゴドルフィン', nameEn: 'Godolphin', color: 0x2f6fd8, capColor: 0xffd23a, pitCrew: 7, conditioning: 7 },
   // 16 頭立ての時だけ出走する 2 チーム
-  { id: 'northhills', name: 'ノースヒルズ', nameEn: 'North Hills', color: 0x1fb5b0, capColor: 0x222222, pitCrew: 7 },
-  { id: 'kaneko', name: '金子真人HD', nameEn: 'Kaneko Makoto HD', color: 0x8a5a2b, capColor: 0xffd23a, pitCrew: 6 },
+  { id: 'northhills', name: 'ノースヒルズ', nameEn: 'North Hills', color: 0x1fb5b0, capColor: 0x222222, pitCrew: 7, conditioning: 5 },
+  { id: 'kaneko', name: '金子真人HD', nameEn: 'Kaneko Makoto HD', color: 0x8a5a2b, capColor: 0xffd23a, pitCrew: 6, conditioning: 6 },
 ];
 
 const COAT = { bay: 0x7a4a2a, darkBay: 0x4a2c1a, chestnut: 0xa65a28, black: 0x2a2420 };

@@ -4,21 +4,23 @@ import { IWAKURA } from './originals';
 import type { CourseDefinition } from './types';
 
 /**
- * 全 10 コース。この順がシリーズ戦の開催順（競馬場と F1 サーキットを交互に）。
- * タイトルのコース選択もこの順に並ぶ。準備中のコース（LOCKED_COURSE_IDS）は選べず、シリーズ戦にも入らない
+ * 全 10 コース。コース選択（1 段 5 コース）とシリーズ戦の開催順もこの順。
+ * 遊べる 7 コースを前に詰めて並べ（上段：京都〜スパ、下段の左から川崎・岩倉）、準備中のコース（LOCKED_COURSE_IDS。「？？」）はその後ろにまとめる。
+ * 準備中のコースは選べず、シリーズ戦にも入らない（シリーズ戦の開催順は今までと同じ）
  */
 export const COURSES: readonly CourseDefinition[] = [
   KYOTO_OUTER,
   INTERLAGOS,
-  NAKAYAMA,
   MONACO,
   TOKYO,
   SPA,
   KAWASAKI,
+  // 準備中だったメキシコの枠に、オリジナルコースの岩倉（特別コース。メキシコの定義は circuits.ts に残してある）
+  IWAKURA,
+  // ここから準備中（「？？」）
+  NAKAYAMA,
   BAKU,
   MOONEE_VALLEY,
-  // 準備中だったメキシコの枠に、オリジナルコースの岩倉（メキシコの定義は circuits.ts に残してある）
-  IWAKURA,
 ];
 
 /**

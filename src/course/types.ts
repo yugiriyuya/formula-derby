@@ -77,7 +77,7 @@ export interface CoursePace {
 export interface CourseDefinition {
   id: string;
   name: string;
-  /** 掲示板・メニュー用の短い名前（例「京都 芝外回り」） */
+  /** 掲示板・メニュー用の短い名前（例「京都」） */
   shortName: string;
   /** タイトルのコース選択に出す説明 */
   description: string;

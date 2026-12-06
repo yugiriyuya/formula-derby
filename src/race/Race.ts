@@ -1,7 +1,7 @@
 import type { CourseTrack } from '../course/CourseTrack';
 import { bestShoe, type TrackCondition } from '../data/horseshoes';
 import { rollForm, trackFit, weatherOfGoing, type Going } from '../data/aptitude';
-import { teammateIndex, teamsOf, type ConstructorData, type EntryData } from '../data/roster';
+import { constructorOf, teammateIndex, teamsOf, type ConstructorData, type EntryData } from '../data/roster';
 import { AIController, type AIContext } from './AIController';
 import type { TurfWear } from './TurfWear';
 import { RACE_CONFIG, raceFormat, type RaceFormat } from './raceConfig';
@@ -369,7 +369,8 @@ export class Race {
       h.abilityFactor = h === this.player ? 1 : this.aiAbility;
       // 当日の体調（パドック気配）はレースごとに変わる
       if (this.rollForms) {
-        const f = rollForm(Math.random);
+        // 所属コンストラクターの調整力が高いほど好調で揃いやすく、低いほど不調・バラつきが出やすい
+        const f = rollForm(Math.random, constructorOf(h.entry).conditioning);
         h.form = f.level;
         h.formComment = f.comment;
       }

@@ -13,7 +13,7 @@ type Tab = 'general' | 'teams' | 'horses' | 'preview';
 /**
  * 設定（エディット）画面。タイトルから開く。
  *  - 全般：AI の強さ、蹄鉄の摩耗の倍率
- *  - コンストラクター：名前、ピットクルーの腕
+ *  - コンストラクター：名前、ピットクルーの腕、調整力（パドックの体調の出やすさ）
  *  - 出走馬：馬名・騎手名・騎手の戦略値・脚質・能力値（スピード / スタミナ / パワー / 賢さ）・馬場適性（スピード芝 / 道悪 / ダート）
  *  - コース下見：コースを選んで下見モード（コースを自由に眺める）に入る
  * 「保存して反映」でブラウザに保存し、ページを読み込み直して出走表に反映する。
@@ -112,9 +112,12 @@ export class EditScreen {
           <td><span class="sw" style="background:${hex(c.color)}"></span></td>
           <td><input type="text" class="name" maxlength="20" value="${esc(ed.name ?? c.name)}"></td>
           <td><input type="number" class="crew" min="1" max="10" value="${ed.pitCrew ?? c.pitCrew}"></td>
+          <td><input type="number" class="conditioning" min="1" max="10" step="1" value="${ed.conditioning ?? c.conditioning}"></td>
         </tr>`;
       }).join('');
-      this.body.innerHTML = `<table class="edit-table"><thead><tr><th></th><th>コンストラクター名</th><th>ピットクルー（1〜10）</th></tr></thead><tbody>${rows}</tbody></table>`;
+      this.body.innerHTML = `<table class="edit-table"><thead><tr><th></th><th>コンストラクター名</th><th>ピットクルー（1〜10）</th><th>調整力（1〜10）</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="edit-note">ピットクルー：高いほどピットでの蹄鉄交換が速い。<br>
+          調整力：厩舎の仕上げのうまさ。高い（10 に近い）ほど所属馬のパドックの体調が好調〜安定して揃いやすく、低い（1 に近い）ほど不調・バラつきが出やすくなります。体調は最高速度・加速・スタミナとオッズ・予想印にそのまま反映されます。</p>`;
     } else {
       const styleOpts = (cur: RunningStyle) =>
         (Object.keys(RUNNING_STYLES) as RunningStyle[]).map((k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${RUNNING_STYLES[k].label}</option>`).join('');
@@ -158,6 +161,7 @@ export class EditScreen {
         this.edits.constructors[id] = {
           name: (tr.querySelector('.name') as HTMLInputElement).value,
           pitCrew: n(tr.querySelector('.crew')),
+          conditioning: n(tr.querySelector('.conditioning')),
         };
       });
     } else {
